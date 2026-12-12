@@ -5,3 +5,5 @@ joblib>=1.3
 pytest>=8.0
 # Optional: SHAP for TreeExplainer (automatic fallback provided if unavailable on Python 3.14)
 # shap>=0.45
+# Optional: Firebase Admin SDK for Cloud Firestore persistence (automatic local fallback if omitted)
+# firebase-admin>=6.5

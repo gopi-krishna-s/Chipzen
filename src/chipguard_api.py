@@ -21,6 +21,7 @@ from typing import Any
 import pandas as pd
 
 from . import config
+from .backend.service import ChipGuardBackendService
 from .prediction import ChipGuardPredictor
 
 
@@ -28,6 +29,17 @@ from .prediction import ChipGuardPredictor
 def get_predictor() -> ChipGuardPredictor:
     """Return a cached singleton instance of ``ChipGuardPredictor``."""
     return ChipGuardPredictor()
+
+
+@lru_cache(maxsize=1)
+def get_backend_service() -> ChipGuardBackendService:
+    """Return a cached backend service (Firestore when configured, else local fallback)."""
+    return ChipGuardBackendService(predictor=get_predictor())
+
+
+def get_storage_mode() -> str:
+    """Return active persistence backend: ``'firebase_firestore'`` or ``'local_fallback'``."""
+    return get_backend_service().storage_mode
 
 
 def get_chip_ids() -> list[str]:

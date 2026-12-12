@@ -3,3 +3,8 @@ __pycache__/
 *.pyc
 .pytest_cache/
 .DS_Store
+# Local fallback backend store & Firebase credentials (never commit secrets!)
+data/store/
+.env
+*-firebase-adminsdk-*.json
+service-account*.json

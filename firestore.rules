@@ -1,0 +1,279 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // ===============================================================
+    // Assumed Data Model
+    // ===============================================================
+    //
+    // Collection: chips
+    // Document ID: {chipId}
+    // Managed by: Python backend via Firebase Admin SDK (clients read-only)
+    // Fields:
+    //   - chip_id, regime, runtime_hours, voltage_v, current_a,
+    //     ambient_temp_c, freq_ghz, workload_pct, power_w, tj_c,
+    //     em_stress_index, health_score, pred_health_score, rul_hours,
+    //     pred_rul_hours, pred_rul_lower, pred_rul_upper,
+    //     risk_category, pred_risk_category, updated_at
+    //
+    // Subcollection: chips/{chipId}/telemetry
+    // Document ID: {hourId}
+    // Managed by: Python backend via Firebase Admin SDK (clients read-only)
+    // Fields: hourly telemetry, physics features, and model predictions.
+    //
+    // Collection: model_reports
+    // Document ID: {reportId}
+    // Managed by: Python backend via Firebase Admin SDK (clients read-only)
+    // Fields: evaluation metrics, feature importances, model metadata.
+    //
+    // Collection: predictions
+    // Document ID: {predictionId}
+    // Access: Owner-only read; owner create; immutable (no update/delete)
+    // Fields:
+    //   - health_score: number (required, 0..100) - predicted health score
+    //   - rul_hours: number (required, 0..1000000) - predicted remaining useful life
+    //   - risk_category: string (required, enum: Healthy|Warning|Critical)
+    //   - created_by: string (required, immutable, == request.auth.uid)
+    //   - created_at: timestamp (required, immutable, == request.time)
+    //   - chip_id: string (optional, 1..64 chars)
+    //   - inputs: map (optional, <= 20 keys)
+    //   - rul_interval: map (optional, <= 5 keys)
+    //   - risk_probabilities: map (optional, <= 5 keys)
+    //   - physics: map (optional, <= 20 keys)
+    //   - stress_breakdown: map (optional, <= 20 keys)
+    //   - explainability_method: string (optional, 1..64 chars)
+    //   - top_contributors: list (optional, <= 20 items)
+    //   - recommendations: list (optional, <= 20 items)
+    //   - disclaimer: string (optional, 0..500 chars)
+    //   - notes: string (optional, 0..1000 chars)
+    //
+    // Collection: what_if_simulations
+    // Document ID: {simId}
+    // Access: Owner-only read/delete; owner create; no update
+    // Fields:
+    //   - baseline_inputs: map (required, 1..20 keys)
+    //   - modified_inputs: map (required, 1..20 keys)
+    //   - deltas: map (required, 1..20 keys)
+    //   - baseline_risk: string (required, enum: Healthy|Warning|Critical)
+    //   - modified_risk: string (required, enum: Healthy|Warning|Critical)
+    //   - created_by: string (required, immutable, == request.auth.uid)
+    //   - created_at: timestamp (required, immutable, == request.time)
+    //
+    // Collection: alerts
+    // Document ID: {alertId}
+    // Managed by: Python backend creates/deletes; authenticated clients
+    //             may only update `status` and `updated_at`.
+    // Fields:
+    //   - status: string (required, enum: open|acknowledged|resolved)
+    //   - updated_at: timestamp (required on update, == request.time)
+    //   - severity, chip_id, message, created_at, etc. (server-managed)
+    //
+    // ===============================================================
+
+    // ===============================================================
+    // Helper Functions
+    // ===============================================================
+
+    // Check if the request is from an authenticated Firebase user
+    function isAuthenticated() {
+      return request.auth != null;
+    }
+
+    // Check if the authenticated user owns the existing document via `created_by`
+    function isCreator() {
+      return isAuthenticated() && resource.data.created_by == request.auth.uid;
+    }
+
+    // Check if the authenticated user is claiming ownership on create via `created_by`
+    function isCreatingAsSelf() {
+      return isAuthenticated() && request.resource.data.created_by == request.auth.uid;
+    }
+
+    // Validate required fields exist on the resulting document
+    function hasRequiredFields(fields) {
+      return request.resource.data.keys().hasAll(fields);
+    }
+
+    // Validate that the document contains only allowed fields (no schema pollution)
+    function hasOnlyAllowedFields(fields) {
+      return request.resource.data.keys().hasOnly(fields);
+    }
+
+    // Validate a risk category enum
+    function isValidRiskCategory(value) {
+      return value is string && value in ['Healthy', 'Warning', 'Critical'];
+    }
+
+    // Validate an alert status enum
+    function isValidAlertStatus(value) {
+      return value is string && value in ['open', 'acknowledged', 'resolved'];
+    }
+
+    // Validate optional string length if field is present
+    function isValidOptionalString(data, field, minLen, maxLen) {
+      return !(field in data) ||
+        (data[field] is string &&
+         data[field].size() >= minLen &&
+         data[field].size() <= maxLen);
+    }
+
+    // Validate optional map size if field is present
+    function isValidOptionalMap(data, field, maxSize) {
+      return !(field in data) ||
+        (data[field] is map && data[field].size() <= maxSize);
+    }
+
+    // Validate optional list size if field is present
+    function isValidOptionalList(data, field, maxSize) {
+      return !(field in data) ||
+        (data[field] is list && data[field].size() <= maxSize);
+    }
+
+    // ===============================================================
+    // Domain Validators
+    // ===============================================================
+
+    function isValidPrediction(data) {
+      return hasOnlyAllowedFields([
+               'health_score',
+               'rul_hours',
+               'risk_category',
+               'created_by',
+               'created_at',
+               'chip_id',
+               'inputs',
+               'rul_interval',
+               'risk_probabilities',
+               'physics',
+               'stress_breakdown',
+               'explainability_method',
+               'top_contributors',
+               'recommendations',
+               'disclaimer',
+               'notes'
+             ]) &&
+             hasRequiredFields([
+               'health_score',
+               'rul_hours',
+               'risk_category',
+               'created_by',
+               'created_at'
+             ]) &&
+             data.health_score is number &&
+             data.health_score >= 0 &&
+             data.health_score <= 100 &&
+             data.rul_hours is number &&
+             data.rul_hours >= 0 &&
+             data.rul_hours <= 1000000 &&
+             isValidRiskCategory(data.risk_category) &&
+             data.created_by is string &&
+             data.created_by.size() > 0 &&
+             data.created_by.size() <= 128 &&
+             data.created_at == request.time &&
+             isValidOptionalString(data, 'chip_id', 1, 64) &&
+             isValidOptionalMap(data, 'inputs', 20) &&
+             isValidOptionalMap(data, 'rul_interval', 5) &&
+             isValidOptionalMap(data, 'risk_probabilities', 5) &&
+             isValidOptionalMap(data, 'physics', 20) &&
+             isValidOptionalMap(data, 'stress_breakdown', 20) &&
+             isValidOptionalString(data, 'explainability_method', 1, 64) &&
+             isValidOptionalList(data, 'top_contributors', 20) &&
+             isValidOptionalList(data, 'recommendations', 20) &&
+             isValidOptionalString(data, 'disclaimer', 0, 500) &&
+             isValidOptionalString(data, 'notes', 0, 1000);
+    }
+
+    function isValidWhatIfSimulation(data) {
+      return hasOnlyAllowedFields([
+               'baseline_inputs',
+               'modified_inputs',
+               'deltas',
+               'baseline_risk',
+               'modified_risk',
+               'created_at',
+               'created_by'
+             ]) &&
+             hasRequiredFields([
+               'baseline_inputs',
+               'modified_inputs',
+               'deltas',
+               'baseline_risk',
+               'modified_risk',
+               'created_at',
+               'created_by'
+             ]) &&
+             data.baseline_inputs is map &&
+             data.baseline_inputs.size() > 0 &&
+             data.baseline_inputs.size() <= 20 &&
+             data.modified_inputs is map &&
+             data.modified_inputs.size() > 0 &&
+             data.modified_inputs.size() <= 20 &&
+             data.deltas is map &&
+             data.deltas.size() > 0 &&
+             data.deltas.size() <= 20 &&
+             isValidRiskCategory(data.baseline_risk) &&
+             isValidRiskCategory(data.modified_risk) &&
+             data.created_by is string &&
+             data.created_by.size() > 0 &&
+             data.created_by.size() <= 128 &&
+             data.created_at == request.time;
+    }
+
+    function isValidAlertStatusUpdate(data) {
+      return data.diff(resource.data).affectedKeys().hasOnly(['status', 'updated_at']) &&
+             hasRequiredFields(['status', 'updated_at']) &&
+             isValidAlertStatus(data.status) &&
+             data.updated_at == request.time;
+    }
+
+    // ===============================================================
+    // Collection Rules
+    // ===============================================================
+
+    // 1. Chip fleet overview documents (server-managed via Admin SDK)
+    match /chips/{chipId} {
+      allow read: if isAuthenticated();
+      allow write: if false;
+
+      // 2. Per-chip hourly telemetry subcollection (server-managed via Admin SDK)
+      match /telemetry/{hourId} {
+        allow read: if isAuthenticated();
+        allow write: if false;
+      }
+    }
+
+    // 3. ML evaluation metrics & model metadata reports (server-managed via Admin SDK)
+    match /model_reports/{reportId} {
+      allow read: if isAuthenticated();
+      allow write: if false;
+    }
+
+    // 4. User-initiated prediction audit log (owner-only read/create, immutable)
+    match /predictions/{predictionId} {
+      allow read: if isCreator();
+      allow create: if isCreatingAsSelf() && isValidPrediction(request.resource.data);
+      allow update, delete: if false;
+    }
+
+    // 5. User-initiated what-if simulations (owner-only read/create/delete, no update)
+    match /what_if_simulations/{simId} {
+      allow read: if isCreator();
+      allow create: if isCreatingAsSelf() && isValidWhatIfSimulation(request.resource.data);
+      allow update: if false;
+      allow delete: if isCreator();
+    }
+
+    // 6. Reliability alerts (server-created/deleted; clients may only update status + updated_at)
+    match /alerts/{alertId} {
+      allow read: if isAuthenticated();
+      allow create, delete: if false;
+      allow update: if isAuthenticated() && isValidAlertStatusUpdate(request.resource.data);
+    }
+
+    // 7. Default deny catch-all for any unspecified collection or path
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}
