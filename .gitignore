@@ -6,5 +6,6 @@ __pycache__/
 # Local fallback backend store & Firebase credentials (never commit secrets!)
 data/store/
 .env
+.streamlit/secrets.toml
 *-firebase-adminsdk-*.json
 service-account*.json

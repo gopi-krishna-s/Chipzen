@@ -124,6 +124,7 @@ def run_auto_remediate_chip(
     return auto_remediate_chip(chip_id=chip_id, auto_apply=auto_apply, hour_index=hour_index)
 
 
+@st.cache_data(ttl=15, show_spinner=False)
 def fetch_remediation_history(limit: int = 50) -> list[dict[str, Any]]:
     return get_remediation_history(limit=limit)
 

@@ -17,6 +17,8 @@ from dashboard.assistant import (  # noqa: E402
     build_printable_report_html,
     collect_project_context,
     generate_ai_reply,
+    resolve_assistant_credentials,
+    stream_text_chunks,
 )
 from dashboard.data_access import cached_risk_thresholds, cached_storage_mode  # noqa: E402
 from dashboard.pages import (  # noqa: E402
@@ -41,7 +43,7 @@ PAGES = {
 
 @st.dialog("ChipGuard AI Assistant", width="medium", position="right", icon=":material/smart_toy:")
 def _open_ai_chatbot_dialog(active_page: str) -> None:
-    """Right-side drawer chatbot observing live readings and project context."""
+    """Right-side drawer personal assistant observing live readings and project context."""
     context = collect_project_context(active_page, st.session_state)
 
     if "chat_messages" not in st.session_state:
@@ -52,43 +54,88 @@ def _open_ai_chatbot_dialog(active_page: str) -> None:
             }
         ]
 
+    token, engine = resolve_assistant_credentials(st.session_state, getattr(st, "secrets", None))
+
+    with st.expander("Assistant Connection Settings", expanded=False):
+        k_col1, k_col2 = st.columns([2, 1])
+        with k_col1:
+            st.text_input(
+                "Personal Access Token",
+                type="password",
+                placeholder="Optional cloud assistant token",
+                key="assistant_token_input",
+            )
+        with k_col2:
+            st.selectbox(
+                "Assistant Engine",
+                options=["Auto", "Gemini", "OpenAI"],
+                key="assistant_engine_select",
+            )
+        token, engine = resolve_assistant_credentials(st.session_state, getattr(st, "secrets", None))
+
+    mode_badge = "Cloud Assistant Ready" if token else "Live Telemetry Assistant"
     st.caption(
-        f"Observing **{active_page}** · {context['total_chips']} chips · "
-        f"Avg Health {context['avg_health']:.1f}% · Active chip `{context['active_chip_id']}`"
+        f"{mode_badge} · Observing **{active_page}** · {context['total_chips']} chips · "
+        f"Avg Health {context['avg_health']:.1f}% · Active `{context['active_chip_id']}`"
     )
 
+    def _queue_prompt(text: str) -> None:
+        st.session_state["pending_chat_prompt"] = text
+
     quick_prompts = [
-        ("Overall Review", "Give me an overall review of the fleet and models"),
+        ("About Project", "Explain this ChipGuard AI project and how it works"),
+        ("What is Chip?", "What is a semiconductor chip in ChipGuard AI?"),
         ("Critical Chips", "Which chips are critical or hottest right now?"),
         ("Diagnose Chip", f"Diagnose {context['active_chip_id']}"),
-        ("Model Metrics", "How accurate are the RF, Conformal, and LSTM models?"),
     ]
     q_cols = st.columns(len(quick_prompts))
-    selected_quick: str | None = None
     for idx, (btn_label, full_prompt) in enumerate(quick_prompts):
-        if q_cols[idx].button(btn_label, key=f"quick_chat_{idx}", width="stretch"):
-            selected_quick = full_prompt
+        q_cols[idx].button(
+            btn_label,
+            key=f"quick_chat_{idx}",
+            width="stretch",
+            on_click=_queue_prompt,
+            args=(full_prompt,),
+        )
 
-    chat_box = st.container(height=420, border=True)
+    pending_prompt = st.session_state.pop("pending_chat_prompt", None)
+    if pending_prompt:
+        st.session_state["chat_messages"].append({"role": "user", "content": pending_prompt})
+        reply = generate_ai_reply(
+            pending_prompt,
+            context,
+            st.session_state,
+            token=token,
+            engine=engine,
+            chat_history=st.session_state["chat_messages"][:-1],
+        )
+        st.session_state["chat_messages"].append({"role": "assistant", "content": reply})
+
+    chat_box = st.container(height=410, border=True)
     with chat_box:
         for msg in st.session_state["chat_messages"]:
             with st.chat_message(msg["role"]):
                 st.markdown(msg["content"])
 
-    user_input = st.chat_input(
-        "Ask about chip readings, failure drivers, metrics, or remediation...",
+    if user_input := st.chat_input(
+        "Ask anything about chips, this project, live readings, or fixes...",
         key="chipguard_chat_input",
-    )
-    prompt = selected_quick or user_input
-    if prompt:
-        st.session_state["chat_messages"].append({"role": "user", "content": prompt})
-        reply = generate_ai_reply(prompt, context, st.session_state)
-        st.session_state["chat_messages"].append({"role": "assistant", "content": reply})
+    ):
+        st.session_state["chat_messages"].append({"role": "user", "content": user_input})
+        reply = generate_ai_reply(
+            user_input,
+            context,
+            st.session_state,
+            token=token,
+            engine=engine,
+            chat_history=st.session_state["chat_messages"][:-1],
+        )
         with chat_box:
             with st.chat_message("user"):
-                st.markdown(prompt)
+                st.markdown(user_input)
             with st.chat_message("assistant"):
-                st.markdown(reply)
+                st.write_stream(stream_text_chunks(reply))
+        st.session_state["chat_messages"].append({"role": "assistant", "content": reply})
 
     def _refresh_obs() -> None:
         st.session_state["chat_messages"].append(
@@ -96,6 +143,7 @@ def _open_ai_chatbot_dialog(active_page: str) -> None:
         )
 
     def _clear_chat() -> None:
+        st.session_state.pop("gemini_interaction_id", None)
         st.session_state["chat_messages"] = [
             {"role": "assistant", "content": build_executive_summary_text(context)}
         ]
