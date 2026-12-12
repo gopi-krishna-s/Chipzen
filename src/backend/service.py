@@ -263,3 +263,119 @@ class ChipGuardBackendService:
             "avg_damage_reduction_pct": avg_damage_red,
             "results": results,
         }
+
+    def ingest_and_analyze_file(
+        self,
+        file_bytes: bytes,
+        filename: str,
+        persist: bool = True,
+        created_by: str = "ui-upload",
+    ) -> dict[str, Any]:
+        """Parse uploaded CSV/JSON chip telemetry, score it, and persist latest snapshots."""
+        from ..ingestion import analyze_uploaded_telemetry, parse_uploaded_telemetry
+
+        raw_df = parse_uploaded_telemetry(file_bytes, filename)
+        scored_df, prep_report = analyze_uploaded_telemetry(raw_df, self.predictor)
+
+        saved_ids: list[str] = []
+        if persist:
+            now = utc_now_iso()
+            latest_idx = scored_df.groupby("chip_id")["runtime_hours"].idxmax()
+            for row in scored_df.loc[latest_idx].to_dict(orient="records"):
+                chip_id = str(row["chip_id"])
+                snap = {
+                    "chip_id": chip_id,
+                    "regime": str(row.get("regime", "Custom")),
+                    "runtime_hours": float(row["runtime_hours"]),
+                    "voltage_v": float(row["voltage_v"]),
+                    "current_a": float(row["current_a"]),
+                    "ambient_temp_c": float(row["ambient_temp_c"]),
+                    "freq_ghz": float(row["freq_ghz"]),
+                    "workload_pct": float(row["workload_pct"]),
+                    "power_w": float(row["power_w"]),
+                    "tj_c": float(row["tj_c"]),
+                    "em_stress_index": float(row["em_stress_index"]),
+                    "pred_health_score": float(row["pred_health_score"]),
+                    "pred_rul_hours": float(row["pred_rul_hours"]),
+                    "pred_rul_lower": float(row["pred_rul_lower"]),
+                    "pred_rul_upper": float(row["pred_rul_upper"]),
+                    "pred_risk_category": str(row["pred_risk_category"]),
+                    "source_file": filename,
+                    "updated_at": now,
+                }
+                self.repo.upsert_chip_snapshot(chip_id, snap)
+
+                feat_dict = {f: float(row[f]) for f in self.predictor.feature_names}
+                pred_res = self.predictor.predict_feature_row(feat_dict)
+                pred_doc = PredictionDoc(
+                    chip_id=chip_id,
+                    health_score=float(pred_res["health_score"]),
+                    risk_category=str(pred_res["risk_category"]),
+                    rul_hours=float(pred_res["rul_hours"]),
+                    rul_lower=float(pred_res["rul_interval"]["lower_hours"]),
+                    rul_upper=float(pred_res["rul_interval"]["upper_hours"]),
+                    physics=pred_res["physics"],
+                    stress_breakdown=pred_res["stress_breakdown"],
+                    created_by=created_by,
+                    created_at=now,
+                )
+                saved_ids.append(self.repo.save_prediction(pred_doc.to_dict()))
+
+        return {
+            "filename": filename,
+            "storage_mode": self.storage_mode,
+            "persisted": persist,
+            "saved_prediction_ids": saved_ids,
+            "chip_ids": sorted(scored_df["chip_id"].unique().tolist()),
+            "preprocessing_report": prep_report,
+            "scored_df": scored_df,
+        }
+
+    def remediate_uploaded_row(
+        self,
+        row: dict[str, Any],
+        auto_apply: bool = True,
+        created_by: str = "ui-upload-remediator",
+    ) -> dict[str, Any]:
+        """Run auto-diagnosis & correction on a row from an uploaded chip file."""
+        chip_id = str(row["chip_id"])
+        pred_health = float(row["pred_health_score"])
+        pred_risk = str(row["pred_risk_category"])
+        inputs = {
+            "voltage_v": float(row["voltage_v"]),
+            "current_a": float(row["current_a"]),
+            "ambient_temp_c": float(row["ambient_temp_c"]),
+            "freq_ghz": float(row["freq_ghz"]),
+            "workload_pct": float(row["workload_pct"]),
+            "runtime_hours": float(row["runtime_hours"]),
+            "r_theta_ja": float(row.get("r_theta_ja", 12.5)),
+            "eff_area_mm2": float(row.get("eff_area_mm2", 0.12)),
+        }
+        plan = find_optimal_correction(inputs, current_health=pred_health)
+        now = utc_now_iso()
+        remediation_id: str | None = None
+
+        if auto_apply and plan["status"] != "healthy_no_action":
+            rem_doc = RemediationDoc(
+                chip_id=chip_id,
+                detected_risk=pred_risk,
+                detected_health_score=round(pred_health, 2),
+                remediation_status=plan["status"],
+                root_causes=plan["root_causes"],
+                actions_taken=plan["actions_taken"],
+                corrected_inputs={k: float(v) for k, v in plan["after"]["inputs"].items()},
+                damage_reduction_pct=float(plan["impact"]["damage_reduction_pct"]),
+                projected_rul_gain_hours=float(plan["impact"]["projected_rul_gain_hours"]),
+                created_by=created_by,
+                created_at=now,
+            )
+            remediation_id = self.repo.save_remediation(rem_doc.to_dict())
+
+        return {
+            "chip_id": chip_id,
+            "detected_health_score": round(pred_health, 2),
+            "detected_risk_category": pred_risk,
+            "remediation_id": remediation_id,
+            "storage_mode": self.storage_mode,
+            **plan,
+        }

@@ -98,6 +98,7 @@ with st.sidebar:
             "AI Explanation & Evaluation",
             "What-if Simulator",
             "Auto-Remediation & Self-Healing",
+            "Upload & Analyze Chip File",
         ],
     )
     st.divider()
@@ -582,7 +583,7 @@ elif page == "What-if Simulator":
 # ---------------------------------------------------------------------------
 # PAGE 5: Auto-Remediation & Self-Healing
 # ---------------------------------------------------------------------------
-else:
+elif page == "Auto-Remediation & Self-Healing":
     st.subheader("Closed-Loop Failure Detection & Auto-Remediation")
     st.caption(
         "Automatically detects Warning / Critical chips, diagnoses physical stress root causes, "
@@ -709,3 +710,146 @@ else:
                 ]
             )
             st.dataframe(log_df, width="stretch", hide_index=True)
+
+# ---------------------------------------------------------------------------
+# PAGE 6: Upload & Analyze Chip File
+# ---------------------------------------------------------------------------
+else:
+    st.subheader("Upload & Analyze Custom Chip Telemetry (.csv / .json)")
+    st.caption(
+        "Upload your own chip telemetry logs to clean glitches, compute physics stress indicators, "
+        "predict Health, RUL (+90% conformal interval), Risk, and trigger Auto-Remediation."
+    )
+
+    with st.expander("📋 Accepted File Formats & Column Schema", expanded=False):
+        st.markdown(
+            """
+            - **Formats:** `.csv` or `.json` (array of objects, JSON lines, or `{"telemetry": [...]}`)
+            - **Required 7 Columns** *(aliases like `voltage`, `current`, `temp`, `freq`, `workload`, `runtime`, `id` are auto-mapped)*:
+              - `chip_id` (string, e.g. `MY-CHIP-01`)
+              - `runtime_hours` (numeric, e.g. `0, 1, 2, ...`)
+              - `voltage_v` (Volts, e.g. `1.20`)
+              - `current_a` (Amps, e.g. `3.10`)
+              - `ambient_temp_c` (°C, e.g. `45.0`)
+              - `freq_ghz` (GHz, e.g. `1.80`)
+              - `workload_pct` (`0–100%`, e.g. `60.0`)
+            - **Optional Columns** *(auto-filled if omitted)*: `regime` (`Custom`), `r_theta_ja` (`12.5`), `eff_area_mm2` (`0.12`).
+            """
+        )
+
+    col_up, col_dl = st.columns([2.2, 1.0])
+    with col_up:
+        uploaded = st.file_uploader(
+            "Choose a chip telemetry CSV or JSON file",
+            type=["csv", "json"],
+        )
+    with col_dl:
+        st.markdown("##### Need a template?")
+        st.download_button(
+            label="⬇️ Download Sample CSV",
+            data=chipguard_api.get_sample_upload_csv_bytes(),
+            file_name="sample_upload_chip.csv",
+            mime="text/csv",
+        )
+        try_sample = st.button("⚡ Try Sample File Now")
+
+    if uploaded is not None:
+        try:
+            res = chipguard_api.ingest_chip_file(uploaded.getvalue(), uploaded.name, persist=True)
+            st.session_state["uploaded_analysis"] = res
+        except Exception as exc:
+            st.error(f"Could not process '{uploaded.name}': {exc}")
+    elif try_sample:
+        res = chipguard_api.ingest_chip_file(
+            chipguard_api.get_sample_upload_csv_bytes(),
+            "sample_upload_chip.csv",
+            persist=True,
+        )
+        st.session_state["uploaded_analysis"] = res
+
+    up_res = st.session_state.get("uploaded_analysis")
+    if up_res is not None:
+        prep = up_res["preprocessing_report"]
+        scored = up_res["scored_df"]
+        st.success(
+            f"Analyzed **{up_res['filename']}** — {prep['rows_out']} rows across "
+            f"{prep['num_chips']} chip(s) | Invalid glitches fixed: {prep['total_invalid_replaced']} | "
+            f"Missing imputed: {prep['total_missing_imputed']} | Saved to `{up_res['storage_mode']}`"
+        )
+
+        sel_up_chip = st.selectbox("Select Uploaded Chip", up_res["chip_ids"], key="up_chip_sel")
+        chip_df = scored[scored["chip_id"] == sel_up_chip].sort_values("runtime_hours").reset_index(drop=True)
+        latest = chip_df.iloc[-1]
+
+        u1, u2, u3, u4 = st.columns(4)
+        u1.metric("Predicted Health", f"{latest['pred_health_score']:.1f}%")
+        u2.metric(
+            "Predicted RUL (90% CI)",
+            f"{latest['pred_rul_hours']:.0f} h",
+            f"[{latest['pred_rul_lower']:.0f}, {latest['pred_rul_upper']:.0f}] h",
+        )
+        u3.metric("Junction Temp Tj", f"{latest['tj_c']:.1f} °C", f"Power: {latest['power_w']:.2f} W")
+        u4.markdown(
+            f"**Predicted Risk**<br>{_risk_badge(str(latest['pred_risk_category']))}",
+            unsafe_allow_html=True,
+        )
+
+        c_left, c_right = st.columns(2)
+        with c_left:
+            fig_uh = px.line(
+                chip_df,
+                x="runtime_hours",
+                y="pred_health_score",
+                title=f"{sel_up_chip} — Predicted Health Trajectory",
+                labels={"runtime_hours": "Runtime (hours)", "pred_health_score": "Predicted Health (%)"},
+            )
+            fig_uh.add_hline(y=70, line_dash="dash", line_color="#22c55e")
+            fig_uh.add_hline(y=40, line_dash="dash", line_color="#ef4444")
+            fig_uh.update_layout(height=330, margin=dict(t=45, b=20, l=20, r=20))
+            st.plotly_chart(fig_uh, width="stretch")
+
+        with c_right:
+            fig_ur = go.Figure()
+            fig_ur.add_trace(
+                go.Scatter(x=chip_df["runtime_hours"], y=chip_df["pred_rul_upper"], line=dict(width=0), showlegend=False)
+            )
+            fig_ur.add_trace(
+                go.Scatter(
+                    x=chip_df["runtime_hours"],
+                    y=chip_df["pred_rul_lower"],
+                    fill="tonexty",
+                    fillcolor="rgba(14, 165, 233, 0.20)",
+                    line=dict(width=0),
+                    name="90% Conformal Band",
+                )
+            )
+            fig_ur.add_trace(
+                go.Scatter(
+                    x=chip_df["runtime_hours"],
+                    y=chip_df["pred_rul_hours"],
+                    name="Predicted RUL",
+                    line=dict(color="#0284c7", width=2.5),
+                )
+            )
+            fig_ur.update_layout(
+                title=f"{sel_up_chip} — Predicted RUL (with 90% Conformal Band)",
+                xaxis_title="Runtime (hours)",
+                yaxis_title="RUL (hours)",
+                height=330,
+                margin=dict(t=45, b=20, l=20, r=20),
+            )
+            st.plotly_chart(fig_ur, width="stretch")
+
+        if st.button("🛠️ Auto-Diagnose & Correct This Uploaded Chip", key="up_rem_btn"):
+            up_rem = chipguard_api.remediate_uploaded_chip_row(latest.to_dict(), auto_apply=True)
+            st.session_state["uploaded_remediation"] = up_rem
+
+        up_rem = st.session_state.get("uploaded_remediation")
+        if up_rem is not None and up_rem["chip_id"] == sel_up_chip:
+            st.markdown(f"**Remediation Outcome:** `{up_rem['status']}`")
+            rc1, rc2, rc3 = st.columns(3)
+            rc1.metric("Tj After Correction", f"{up_rem['after']['tj_c']:.1f} °C", f"{-up_rem['impact']['tj_c_drop']:+.1f} °C")
+            rc2.metric("Damage Rate Cut", f"{up_rem['impact']['damage_reduction_pct']:.1f}%", f"{up_rem['impact']['life_extension_factor']:.1f}× life")
+            rc3.metric("Projected RUL", f"{up_rem['after']['projected_rul_hours']:.0f} h", f"+{up_rem['impact']['projected_rul_gain_hours']:.0f} h")
+            for act in up_rem["actions_taken"]:
+                st.write(f"- {act}")

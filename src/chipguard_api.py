@@ -160,3 +160,28 @@ def auto_remediate_fleet(
 def get_remediation_history(limit: int = 50) -> list[dict[str, Any]]:
     """Return recent persisted auto-remediation audit logs."""
     return get_backend_service().repo.list_remediations(limit=limit)
+
+
+def ingest_chip_file(
+    file_bytes: bytes,
+    filename: str,
+    persist: bool = True,
+) -> dict[str, Any]:
+    """Parse, clean, score, and optionally persist an uploaded .csv or .json chip file."""
+    return get_backend_service().ingest_and_analyze_file(
+        file_bytes=file_bytes,
+        filename=filename,
+        persist=persist,
+    )
+
+
+def get_sample_upload_csv_bytes() -> bytes:
+    """Return a ready-to-upload 2-chip sample CSV payload for users/judges."""
+    from .ingestion import generate_sample_upload_dataframe
+
+    return generate_sample_upload_dataframe().to_csv(index=False).encode("utf-8")
+
+
+def remediate_uploaded_chip_row(row: dict[str, Any], auto_apply: bool = True) -> dict[str, Any]:
+    """Run closed-loop diagnosis and auto-correction on an uploaded chip snapshot."""
+    return get_backend_service().remediate_uploaded_row(row=row, auto_apply=auto_apply)
