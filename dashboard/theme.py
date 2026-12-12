@@ -44,44 +44,92 @@ def inject_custom_css() -> None:
                 font-family: 'Satoshi', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
             }
             section[data-testid="stSidebar"] {
-                background-color: #09090b;
-                border-right: 1px solid rgba(255, 255, 255, 0.08);
-                border-radius: 0.5rem;
-                margin: 0.55rem 0 0.55rem 0.55rem;
-                box-shadow: 0 12px 24px rgba(9, 9, 11, 0.16);
+                background-color: #ffffff;
+                border-right: 1px solid #e5e7eb;
+                box-shadow: none;
             }
             section[data-testid="stSidebar"] p,
             section[data-testid="stSidebar"] span,
             section[data-testid="stSidebar"] label {
-                color: #9097a7;
+                color: #4b5563;
             }
             section[data-testid="stSidebar"] strong {
-                color: #ffffff;
+                color: #111827;
             }
             section[data-testid="stSidebar"] hr {
-                border-color: rgba(255, 255, 255, 0.12);
+                border-color: #e5e7eb;
+                margin: 0.75rem 0;
             }
-            section[data-testid="stSidebar"] div[role="radiogroup"] {
-                gap: 0.25rem;
+            section[data-testid="stSidebar"] .stVerticalBlock {
+                gap: 0.35rem !important;
             }
-            section[data-testid="stSidebar"] div[role="radiogroup"] label[data-baseweb="radio"] {
-                border-radius: 0.25rem;
-                padding: 0.45rem 0.7rem;
-                margin: 0;
+            section[data-testid="stSidebar"] .stButton > button {
+                justify-content: flex-start !important;
+                text-align: left !important;
+                background-color: transparent;
+                color: #4b5563;
+                border: none;
+                border-radius: 0.5rem;
+                padding: 0.42rem 0.65rem;
+                font-size: 0.92rem;
+                font-weight: 500;
+                box-shadow: none;
+                min-height: 2.25rem;
                 transition: background-color 0.15s ease, color 0.15s ease;
             }
-            section[data-testid="stSidebar"] div[role="radiogroup"] label[data-baseweb="radio"]:hover {
-                background-color: rgba(255, 255, 255, 0.075);
+            section[data-testid="stSidebar"] .stButton > button > div {
+                display: flex !important;
+                justify-content: flex-start !important;
+                align-items: center !important;
+                width: 100% !important;
+                gap: 0.55rem !important;
             }
-            section[data-testid="stSidebar"] div[role="radiogroup"] label[data-baseweb="radio"]:hover p {
-                color: #c8cddc !important;
+            section[data-testid="stSidebar"] .stButton > button p {
+                margin: 0 !important;
+                text-align: left !important;
+                white-space: nowrap !important;
             }
-            section[data-testid="stSidebar"] div[role="radiogroup"] label[data-baseweb="radio"]:has(input:checked) {
-                background-color: #6b5eae;
+            section[data-testid="stSidebar"] .stButton > button:hover {
+                background-color: #f3f4f6;
+                color: #111827;
+                border: none;
+                box-shadow: none;
             }
-            section[data-testid="stSidebar"] div[role="radiogroup"] label[data-baseweb="radio"]:has(input:checked) p {
+            section[data-testid="stSidebar"] .st-key-nav_upload_cta button {
+                justify-content: center !important;
+                background-color: #18181b !important;
                 color: #ffffff !important;
-                font-weight: 600;
+                border-radius: 9999px !important;
+                padding: 0.5rem 1.15rem !important;
+                font-weight: 600 !important;
+                margin-top: 0.35rem;
+                margin-bottom: 0.45rem;
+                box-shadow: 0 2px 6px rgba(24, 24, 27, 0.18) !important;
+            }
+            section[data-testid="stSidebar"] .st-key-nav_upload_cta button > div {
+                justify-content: center !important;
+                width: auto !important;
+            }
+            section[data-testid="stSidebar"] .st-key-nav_upload_cta button:hover {
+                background-color: #27272a !important;
+                color: #ffffff !important;
+            }
+            section[data-testid="stSidebar"] .st-key-nav_upload_cta button span,
+            section[data-testid="stSidebar"] .st-key-nav_upload_cta button p {
+                color: #ffffff !important;
+            }
+            section[data-testid="stSidebar"] button[data-testid="stBaseButton-primary"],
+            section[data-testid="stSidebar"] .nav-active-btn button {
+                background-color: #f1f5f9 !important;
+                color: #111827 !important;
+                font-weight: 600 !important;
+                border: none !important;
+                box-shadow: none !important;
+            }
+            section[data-testid="stSidebar"] button[data-testid="stBaseButton-primary"] span,
+            section[data-testid="stSidebar"] button[data-testid="stBaseButton-primary"] p {
+                color: #111827 !important;
+                font-weight: 600 !important;
             }
             .block-container,
             [data-testid="stMainBlockContainer"] {

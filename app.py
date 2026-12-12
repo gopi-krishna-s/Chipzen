@@ -32,12 +32,12 @@ from dashboard.pages import (  # noqa: E402
 from dashboard.theme import inject_custom_css  # noqa: E402
 
 PAGES = {
+    "Upload & Analyze Chip File": render_upload_analysis_page,
     "Overview Dashboard": render_overview_page,
     "Individual Chip Analysis": render_chip_analysis_page,
     "AI Explanation & Model Evaluation": render_xai_evaluation_page,
     "What-if Simulator": render_what_if_page,
     "Auto-Remediation & Self-Healing": render_auto_remediation_page,
-    "Upload & Analyze Chip File": render_upload_analysis_page,
 }
 
 
@@ -213,6 +213,20 @@ def main() -> None:
     inject_custom_css()
     thresholds = cached_risk_thresholds()
 
+    NAV_ITEMS: list[tuple[str, str, str]] = [
+        ("Overview Dashboard", "Overview", ":material/language:"),
+        ("Individual Chip Analysis", "Chip Analysis", ":material/memory:"),
+        ("AI Explanation & Model Evaluation", "AI Explanation", ":material/bar_chart:"),
+        ("What-if Simulator", "What-if Simulator", ":material/tune:"),
+        ("Auto-Remediation & Self-Healing", "Auto-Remediation", ":material/build:"),
+    ]
+
+    def _set_page(target: str) -> None:
+        st.session_state["selected_page"] = target
+
+    if "selected_page" not in st.session_state:
+        st.session_state["selected_page"] = "Upload & Analyze Chip File"
+
     with st.sidebar:
         st.html(
             "<style>"
@@ -221,23 +235,41 @@ def main() -> None:
             "</style>"
         )
         st.html(
-            '<div style="font-size:1.85rem; font-weight:700; color:#ffffff; margin:0.1rem 0 0.2rem 0; line-height:1.2;">'
+            '<div style="font-size:1.55rem; font-weight:700; color:#111827; margin:0.1rem 0 0.15rem 0; line-height:1.2;">'
             'ChipGuard AI'
             '</div>'
         )
-        st.caption("Semiconductor Health & Reliability Intelligence")
-        selected_page = st.radio(
-            "Navigation",
-            options=list(PAGES.keys()),
-            label_visibility="collapsed",
+        st.caption("Semiconductor Health & Reliability")
+
+        st.button(
+            "Upload Chip File",
+            icon=":material/add:",
+            key="nav_upload_cta",
+            width="content",
+            on_click=_set_page,
+            args=("Upload & Analyze Chip File",),
         )
+
+        for page_name, nav_label, icon_name in NAV_ITEMS:
+            is_active = st.session_state["selected_page"] == page_name
+            st.button(
+                nav_label,
+                icon=icon_name,
+                key=f"nav_{page_name}",
+                type="primary" if is_active else "secondary",
+                width="stretch",
+                on_click=_set_page,
+                args=(page_name,),
+            )
+
+        selected_page = st.session_state["selected_page"]
         st.divider()
         st.markdown("**Risk Thresholds**")
         st.html(
-            f"<div style='font-size:0.84rem; line-height:1.7; color:#c8cddc;'>"
-            f"<span style='color:#20c997; font-weight:700;'>● Healthy</span>: &ge; {thresholds['healthy_min']:.0f}%<br>"
-            f"<span style='color:#ffc107; font-weight:700;'>● Warning</span>: {thresholds['warning_min']:.0f}–{thresholds['healthy_min'] - 0.1:.1f}%<br>"
-            f"<span style='color:#fa6374; font-weight:700;'>● Critical</span>: &lt; {thresholds['warning_min']:.0f}%"
+            f"<div style='font-size:0.84rem; line-height:1.7; color:#4b5563;'>"
+            f"<span style='color:#198754; font-weight:700;'>● Healthy</span>: &ge; {thresholds['healthy_min']:.0f}%<br>"
+            f"<span style='color:#d97706; font-weight:700;'>● Warning</span>: {thresholds['warning_min']:.0f}–{thresholds['healthy_min'] - 0.1:.1f}%<br>"
+            f"<span style='color:#dc3545; font-weight:700;'>● Critical</span>: &lt; {thresholds['warning_min']:.0f}%"
             f"</div>"
         )
         st.divider()

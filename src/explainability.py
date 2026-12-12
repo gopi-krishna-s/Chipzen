@@ -85,21 +85,14 @@ class ChipExplainer:
             else:
                 contrib = np.asarray(raw_vals, dtype=float).ravel()
         else:
-            # Local baseline-replacement perturbation for exact model-aware delta
+            # Batched local baseline-replacement perturbation across all features
             base_pred = float(self.model.predict(row)[0])
-            importances = np.asarray(self.model.feature_importances_, dtype=float)
-            contrib = np.zeros(len(self.feature_names), dtype=float)
-
-            # Perturb top-12 most important features directly through the model for speed & accuracy
-            top_idx = np.argsort(importances)[::-1][:12]
-            for i in top_idx:
-                feat = self.feature_names[i]
-                baseline_val = self.background_stats[feat]["median"]
-                perturbed = row.copy()
-                perturbed[feat] = baseline_val
-                alt_pred = float(self.model.predict(perturbed)[0])
-                # Contribution = prediction with actual value - prediction with baseline value
-                contrib[i] = base_pred - alt_pred
+            batch = pd.concat([row] * len(self.feature_names), ignore_index=True)
+            for i, feat in enumerate(self.feature_names):
+                batch.iloc[i, batch.columns.get_loc(feat)] = self.background_stats[feat]["median"]
+            alt_preds = self.model.predict(batch)
+            # Contribution = prediction with actual value - prediction with baseline value
+            contrib = np.asarray(base_pred - alt_preds, dtype=float)
 
         items: list[dict[str, Any]] = []
         for feat, val in zip(self.feature_names, contrib):

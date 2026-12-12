@@ -268,36 +268,68 @@ def render_overview_page() -> None:
 # Page 2: Individual Chip Analysis
 # ---------------------------------------------------------------------------
 def render_chip_analysis_page() -> None:
-    """Render single-chip trajectories, conformal RUL, physics stress, and latest XAI."""
+    """Render single-chip trajectories, conformal RUL, physics stress, XAI, and auto-remediation."""
     chip_ids = cached_chip_ids()
     thresholds = cached_risk_thresholds()
 
+    up_res = st.session_state.get("uploaded_analysis")
+    uploaded_df = up_res["scored_df"] if up_res is not None else None
+    uploaded_options = (
+        [f"Uploaded: {cid}" for cid in up_res["chip_ids"]]
+        if up_res is not None
+        else []
+    )
+    all_chip_options = uploaded_options + chip_ids
+
     top_c1, top_c2 = st.columns([1.2, 2.8])
     with top_c1:
-        selected_chip = st.selectbox(
-            "Select Chip ID", options=chip_ids, index=0, key="analysis_chip_id"
+        selected_option = st.selectbox(
+            "Select Chip ID", options=all_chip_options, index=0, key="analysis_chip_id"
         )
+
+    is_uploaded = selected_option.startswith("Uploaded: ") and uploaded_df is not None
+    selected_chip = selected_option.replace("Uploaded: ", "", 1) if is_uploaded else selected_option
 
     lstm_bench = cached_lstm_benchmark()
     t1, t2, t3 = st.columns(3)
     with t1:
-        show_gt_health = st.checkbox("Overlay ground-truth Health Score", value=True)
+        show_gt_health = st.checkbox(
+            "Overlay ground-truth Health Score",
+            value=not is_uploaded,
+            disabled=is_uploaded,
+        )
     with t2:
-        show_gt_rul = st.checkbox("Overlay ground-truth RUL", value=False)
+        show_gt_rul = st.checkbox("Overlay ground-truth RUL", value=False, disabled=is_uploaded)
     with t3:
         show_lstm = st.checkbox(
             "Overlay LSTM sequence model (no cumulative_damage)",
             value=False,
-            disabled=lstm_bench is None,
+            disabled=(lstm_bench is None) or is_uploaded,
         )
 
-    hist_df = (
-        cached_chip_history_with_lstm(selected_chip)
-        if show_lstm
-        else cached_chip_history(selected_chip)
+    if is_uploaded and uploaded_df is not None:
+        hist_df = (
+            uploaded_df[uploaded_df["chip_id"] == selected_chip]
+            .sort_values("runtime_hours")
+            .reset_index(drop=True)
+        )
+    else:
+        hist_df = (
+            cached_chip_history_with_lstm(selected_chip)
+            if show_lstm
+            else cached_chip_history(selected_chip)
+        )
+
+    max_idx = max(0, len(hist_df) - 1)
+    hour_idx = st.slider(
+        "Inspect Operating Hour Index (for Snapshot Diagnostics & Auto-Remediation)",
+        min_value=0,
+        max_value=max_idx,
+        value=max_idx,
+        key="analysis_hour_idx",
     )
-    latest = hist_df.iloc[-1]
-    regime = str(latest["regime"])
+    latest = hist_df.iloc[hour_idx]
+    regime = str(latest.get("regime", "Custom"))
     pred_risk = str(latest["pred_risk_category"])
     pred_health = float(latest["pred_health_score"])
     pred_rul = float(latest["pred_rul_hours"])
@@ -408,6 +440,85 @@ def render_chip_analysis_page() -> None:
 
     st.markdown("#### Recommended Actions")
     _render_recommendations(sample_pred["recommendations"])
+
+    st.divider()
+    st.subheader(f"Auto-Remediation & Self-Healing — {selected_chip}")
+    st.caption(
+        "Automatically diagnoses physical stress root causes at the selected operating hour, "
+        "searches optimal DVFS / workload / cooling adjustments, and logs the correction."
+    )
+    if st.button(
+        f"Auto-Diagnose & Self-Heal {selected_chip}",
+        key="chip_page_remediate_btn",
+        type="primary",
+        icon=":material/build:",
+    ):
+        if is_uploaded:
+            rem_res = run_remediate_uploaded_chip_row(latest.to_dict(), auto_apply=True)
+        else:
+            rem_res = run_auto_remediate_chip(
+                chip_id=selected_chip,
+                auto_apply=True,
+                hour_index=hour_idx,
+            )
+        st.session_state["chip_page_remediation"] = rem_res
+
+    rem_res = st.session_state.get("chip_page_remediation")
+    if rem_res is not None and rem_res["chip_id"] == selected_chip:
+        st.markdown(
+            f"**Outcome:** `{rem_res['status']}` · **Storage:** `{rem_res['storage_mode']}`"
+        )
+        rm1, rm2, rm3, rm4 = st.columns(4)
+        with rm1:
+            st.markdown(
+                kpi_card_html(
+                    "Corrected Tj",
+                    f"{rem_res['after']['tj_c']:.1f} °C",
+                    f"{-rem_res['impact']['tj_c_drop']:+.1f} °C vs before",
+                    RISK_COLORS["Healthy"],
+                ),
+                unsafe_allow_html=True,
+            )
+        with rm2:
+            st.markdown(
+                kpi_card_html(
+                    "Corrected Power",
+                    f"{rem_res['after']['power_w']:.2f} W",
+                    f"{-rem_res['impact']['power_w_drop']:+.2f} W vs before",
+                    ACCENT_CYAN,
+                ),
+                unsafe_allow_html=True,
+            )
+        with rm3:
+            st.markdown(
+                kpi_card_html(
+                    "Damage Rate Cut",
+                    f"{rem_res['impact']['damage_reduction_pct']:.1f}%",
+                    f"{rem_res['impact']['life_extension_factor']:.1f}× life extension",
+                    ACCENT_BLUE,
+                ),
+                unsafe_allow_html=True,
+            )
+        with rm4:
+            st.markdown(
+                kpi_card_html(
+                    "Projected RUL",
+                    f"{rem_res['after']['projected_rul_hours']:.0f} h",
+                    f"+{rem_res['impact']['projected_rul_gain_hours']:.0f} h gain",
+                    RISK_COLORS["Healthy"],
+                ),
+                unsafe_allow_html=True,
+            )
+        rc_l, rc_r = st.columns(2)
+        with rc_l:
+            st.markdown("**Root Causes Diagnosed:**")
+            for cause in rem_res["root_causes"]:
+                st.write(f"- {cause}")
+        with rc_r:
+            st.markdown("**Applied Corrections:**")
+            for act in rem_res["actions_taken"]:
+                st.write(f"- {act}")
+
     _render_disclaimer(sample_pred["disclaimer"])
 
 
@@ -443,6 +554,254 @@ def render_xai_evaluation_page() -> None:
         st.caption(
             "Operating-stress view isolates actionable thermal, electromigration, and electrical stress drivers."
         )
+
+    st.divider()
+    st.subheader("Per-Chip & Chip Design AI Explanation")
+    st.caption(
+        "Inspect local AI feature attributions, 5-pillar physics stress breakdown, and tailored "
+        "recommendations for any individual chip (fleet or uploaded) or custom chip package design."
+    )
+
+    tab_by_chip, tab_by_design = st.tabs(
+        ["Explain Specific Chip (Fleet & Uploaded)", "Explain by Chip Design & Package Geometry"]
+    )
+
+    with tab_by_chip:
+        fleet_chips = cached_chip_ids()
+        up_res = st.session_state.get("uploaded_analysis")
+        uploaded_df = up_res["scored_df"] if up_res is not None else None
+        uploaded_ids = (
+            [f"Uploaded: {cid}" for cid in up_res["chip_ids"]]
+            if up_res is not None
+            else []
+        )
+        all_options = uploaded_ids + fleet_chips
+        sel_option = st.selectbox("Select Chip to Explain", all_options, key="xai_chip_select")
+
+        if sel_option.startswith("Uploaded: ") and uploaded_df is not None:
+            raw_cid = sel_option.replace("Uploaded: ", "", 1)
+            chip_hist = (
+                uploaded_df[uploaded_df["chip_id"] == raw_cid]
+                .sort_values("runtime_hours")
+                .reset_index(drop=True)
+            )
+        else:
+            raw_cid = sel_option
+            chip_hist = cached_chip_history(raw_cid)
+
+        max_h_idx = max(0, len(chip_hist) - 1)
+        h_idx = st.slider(
+            "Operating Hour Snapshot",
+            min_value=0,
+            max_value=max_h_idx,
+            value=max_h_idx,
+            key="xai_chip_hour_idx",
+        )
+        snap = chip_hist.iloc[h_idx]
+        snap_inputs = {
+            "voltage_v": float(snap["voltage_v"]),
+            "current_a": float(snap["current_a"]),
+            "ambient_temp_c": float(snap["ambient_temp_c"]),
+            "freq_ghz": float(snap["freq_ghz"]),
+            "workload_pct": float(snap["workload_pct"]),
+            "runtime_hours": float(snap["runtime_hours"]),
+            "r_theta_ja": float(snap["r_theta_ja"]),
+            "eff_area_mm2": float(snap["eff_area_mm2"]),
+        }
+        cum_ov = float(snap["cumulative_damage"]) if "cumulative_damage" in chip_hist.columns else None
+        chip_pred = cached_predict_sample(
+            inputs_items=tuple(sorted(snap_inputs.items())),
+            cumulative_damage_override=cum_ov,
+            top_k_explanations=6,
+        )
+
+        xk1, xk2, xk3, xk4 = st.columns(4)
+        with xk1:
+            st.markdown(
+                kpi_card_html(
+                    f"{raw_cid} Health",
+                    f"{chip_pred['health_score']:.1f}%",
+                    f"Regime: {snap.get('regime', 'Custom')} @ {snap['runtime_hours']:.0f} h",
+                    risk_color(chip_pred["risk_category"]),
+                ),
+                unsafe_allow_html=True,
+            )
+        with xk2:
+            ri = chip_pred["rul_interval"]
+            st.markdown(
+                kpi_card_html(
+                    "RUL (90% Conformal CI)",
+                    f"{chip_pred['rul_hours']:.0f} h",
+                    f"[{ri['lower_hours']:.0f}, {ri['upper_hours']:.0f}] h",
+                    ACCENT_BLUE,
+                ),
+                unsafe_allow_html=True,
+            )
+        with xk3:
+            st.markdown(
+                kpi_card_html(
+                    "Chip Package Design",
+                    f"RθJA {snap_inputs['r_theta_ja']:.1f} °C/W",
+                    f"Area {snap_inputs['eff_area_mm2']:.3f} mm² · Tj {chip_pred['physics']['tj_c']:.1f}°C",
+                    ACCENT_CYAN,
+                ),
+                unsafe_allow_html=True,
+            )
+        with xk4:
+            st.markdown(
+                f'<div class="cg-kpi-card" style="border-top: 3px solid {risk_color(chip_pred["risk_category"])};">'
+                f'<div class="cg-kpi-label">Failure Risk</div>'
+                f'<div style="margin-top:0.35rem;">{risk_badge_html(chip_pred["risk_category"])}</div>'
+                f'<div class="cg-kpi-sub">Method: {chip_pred["explainability_method"]}</div>'
+                "</div>",
+                unsafe_allow_html=True,
+            )
+
+        xc_l, xc_r = st.columns(2)
+        with xc_l:
+            render_local_contributors_chart(chip_pred["top_contributors"])
+        with xc_r:
+            render_stress_breakdown_single_chart(chip_pred["stress_breakdown"])
+        _render_recommendations(chip_pred["recommendations"])
+
+    with tab_by_design:
+        design_presets = {
+            "Automotive Grade-1 SoC (Nominal)": {
+                "r_theta_ja": 12.5,
+                "eff_area_mm2": 0.120,
+                "voltage_v": 1.20,
+                "current_a": 3.10,
+                "ambient_temp_c": 45.0,
+                "freq_ghz": 1.80,
+                "workload_pct": 60.0,
+                "runtime_hours": 150.0,
+            },
+            "Compact Die / Narrow Interconnect": {
+                "r_theta_ja": 14.0,
+                "eff_area_mm2": 0.085,
+                "voltage_v": 1.24,
+                "current_a": 3.80,
+                "ambient_temp_c": 50.0,
+                "freq_ghz": 1.95,
+                "workload_pct": 70.0,
+                "runtime_hours": 150.0,
+            },
+            "Constrained Thermal Package (High RθJA)": {
+                "r_theta_ja": 18.5,
+                "eff_area_mm2": 0.120,
+                "voltage_v": 1.22,
+                "current_a": 3.40,
+                "ambient_temp_c": 65.0,
+                "freq_ghz": 1.85,
+                "workload_pct": 75.0,
+                "runtime_hours": 150.0,
+            },
+            "Overclocked Edge AI Accelerator": {
+                "r_theta_ja": 11.0,
+                "eff_area_mm2": 0.145,
+                "voltage_v": 1.42,
+                "current_a": 5.20,
+                "ambient_temp_c": 58.0,
+                "freq_ghz": 2.45,
+                "workload_pct": 92.0,
+                "runtime_hours": 150.0,
+            },
+        }
+        def _sync_xai_design_sliders() -> None:
+            preset_vals = design_presets[st.session_state["xai_design_preset"]]
+            st.session_state["xai_d_rth"] = float(preset_vals["r_theta_ja"])
+            st.session_state["xai_d_area"] = float(preset_vals["eff_area_mm2"])
+            st.session_state["xai_d_v"] = float(preset_vals["voltage_v"])
+            st.session_state["xai_d_i"] = float(preset_vals["current_a"])
+            st.session_state["xai_d_ta"] = float(preset_vals["ambient_temp_c"])
+            st.session_state["xai_d_f"] = float(preset_vals["freq_ghz"])
+            st.session_state["xai_d_w"] = float(preset_vals["workload_pct"])
+            st.session_state["xai_d_rt"] = float(preset_vals["runtime_hours"])
+
+        chosen_design = st.selectbox(
+            "Select Chip Design Profile",
+            list(design_presets.keys()),
+            key="xai_design_preset",
+            on_change=_sync_xai_design_sliders,
+        )
+        dp = design_presets[chosen_design]
+        d_col1, d_col2, d_col3, d_col4 = st.columns(4)
+        d_rth = d_col1.slider("RθJA (°C/W)", 8.0, 20.0, float(dp["r_theta_ja"]), 0.25, key="xai_d_rth")
+        d_area = d_col2.slider("Eff Area (mm²)", 0.08, 0.18, float(dp["eff_area_mm2"]), 0.005, key="xai_d_area")
+        d_v = d_col3.slider("Voltage (V)", 0.85, 1.65, float(dp["voltage_v"]), 0.01, key="xai_d_v")
+        d_i = d_col4.slider("Current (A)", 1.0, 7.5, float(dp["current_a"]), 0.05, key="xai_d_i")
+
+        d_col5, d_col6, d_col7, d_col8 = st.columns(4)
+        d_ta = d_col5.slider("Ambient Temp (°C)", 15.0, 95.0, float(dp["ambient_temp_c"]), 1.0, key="xai_d_ta")
+        d_f = d_col6.slider("Freq (GHz)", 0.6, 3.0, float(dp["freq_ghz"]), 0.05, key="xai_d_f")
+        d_w = d_col7.slider("Workload (%)", 10.0, 100.0, float(dp["workload_pct"]), 1.0, key="xai_d_w")
+        d_rt = d_col8.slider("Runtime (h)", 0.0, 500.0, float(dp["runtime_hours"]), 5.0, key="xai_d_rt")
+
+        design_inputs = {
+            "voltage_v": d_v,
+            "current_a": d_i,
+            "ambient_temp_c": d_ta,
+            "freq_ghz": d_f,
+            "workload_pct": d_w,
+            "runtime_hours": d_rt,
+            "r_theta_ja": d_rth,
+            "eff_area_mm2": d_area,
+        }
+        design_pred = cached_predict_sample(
+            inputs_items=tuple(sorted(design_inputs.items())),
+            cumulative_damage_override=None,
+            top_k_explanations=6,
+        )
+
+        dk1, dk2, dk3, dk4 = st.columns(4)
+        with dk1:
+            st.markdown(
+                kpi_card_html(
+                    "Design Health Score",
+                    f"{design_pred['health_score']:.1f}%",
+                    f"Risk: {design_pred['risk_category']}",
+                    risk_color(design_pred["risk_category"]),
+                ),
+                unsafe_allow_html=True,
+            )
+        with dk2:
+            dri = design_pred["rul_interval"]
+            st.markdown(
+                kpi_card_html(
+                    "Predicted RUL (90% CI)",
+                    f"{design_pred['rul_hours']:.0f} h",
+                    f"[{dri['lower_hours']:.0f}, {dri['upper_hours']:.0f}] h",
+                    ACCENT_BLUE,
+                ),
+                unsafe_allow_html=True,
+            )
+        with dk3:
+            st.markdown(
+                kpi_card_html(
+                    "Junction Temp Tj",
+                    f"{design_pred['physics']['tj_c']:.1f} °C",
+                    f"Power: {design_pred['physics']['power_w']:.2f} W",
+                    ACCENT_CYAN,
+                ),
+                unsafe_allow_html=True,
+            )
+        with dk4:
+            st.markdown(
+                kpi_card_html(
+                    "Current Density J",
+                    f"{design_pred['physics']['current_density_a_mm2']:.1f} A/mm²",
+                    f"EM Stress: {design_pred['physics']['em_stress_index']:.2f}×",
+                    RISK_COLORS["Warning"],
+                ),
+                unsafe_allow_html=True,
+            )
+
+        dc_l, dc_r = st.columns(2)
+        with dc_l:
+            render_local_contributors_chart(design_pred["top_contributors"])
+        with dc_r:
+            render_stress_breakdown_single_chart(design_pred["stress_breakdown"])
+        _render_recommendations(design_pred["recommendations"])
 
     st.divider()
     split_info = metrics.get("split", {})
@@ -1032,6 +1391,30 @@ def render_upload_analysis_page() -> None:
             render_health_trajectory_chart(chip_df, thresholds, show_ground_truth=False)
         with c_right:
             render_rul_conformal_chart(chip_df, show_ground_truth=False)
+
+        up_inputs = {
+            "voltage_v": float(latest["voltage_v"]),
+            "current_a": float(latest["current_a"]),
+            "ambient_temp_c": float(latest["ambient_temp_c"]),
+            "freq_ghz": float(latest["freq_ghz"]),
+            "workload_pct": float(latest["workload_pct"]),
+            "runtime_hours": float(latest["runtime_hours"]),
+            "r_theta_ja": float(latest["r_theta_ja"]),
+            "eff_area_mm2": float(latest["eff_area_mm2"]),
+        }
+        up_cum = float(latest["cumulative_damage"]) if "cumulative_damage" in chip_df.columns else None
+        up_pred = cached_predict_sample(
+            inputs_items=tuple(sorted(up_inputs.items())),
+            cumulative_damage_override=up_cum,
+            top_k_explanations=6,
+        )
+        st.subheader(f"AI Explanation — {sel_up_chip}")
+        ux1, ux2 = st.columns(2)
+        with ux1:
+            render_local_contributors_chart(up_pred["top_contributors"])
+        with ux2:
+            render_stress_breakdown_single_chart(up_pred["stress_breakdown"])
+        _render_recommendations(up_pred["recommendations"])
 
         if st.button("Auto-Diagnose & Correct This Uploaded Chip", key="up_rem_btn", icon=":material/build:"):
             up_rem = run_remediate_uploaded_chip_row(latest.to_dict(), auto_apply=True)
