@@ -10,6 +10,7 @@ from .. import config
 
 ALERT_SEVERITIES = ("High", "Medium", "Low")
 ALERT_STATUSES = ("open", "acknowledged", "resolved")
+REMEDIATION_STATUSES = ("auto_corrected", "failover_required", "healthy_no_action")
 
 
 def utc_now_iso() -> str:
@@ -107,6 +108,31 @@ class AlertDoc:
             raise ValueError(f"Invalid alert severity: {self.severity}")
         if self.status not in ALERT_STATUSES:
             raise ValueError(f"Invalid alert status: {self.status}")
+
+    def to_dict(self) -> dict[str, Any]:
+        self.validate()
+        return asdict(self)
+
+
+@dataclass(frozen=True)
+class RemediationDoc:
+    chip_id: str
+    detected_risk: str
+    detected_health_score: float
+    remediation_status: str
+    root_causes: list[str]
+    actions_taken: list[str]
+    corrected_inputs: dict[str, float]
+    damage_reduction_pct: float
+    projected_rul_gain_hours: float
+    created_by: str
+    created_at: str
+
+    def validate(self) -> None:
+        if self.detected_risk not in config.RISK_LABELS:
+            raise ValueError(f"Invalid detected_risk: {self.detected_risk}")
+        if self.remediation_status not in REMEDIATION_STATUSES:
+            raise ValueError(f"Invalid remediation_status: {self.remediation_status}")
 
     def to_dict(self) -> dict[str, Any]:
         self.validate()

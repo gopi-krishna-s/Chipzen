@@ -97,6 +97,7 @@ with st.sidebar:
             "Individual Chip Analysis",
             "AI Explanation & Evaluation",
             "What-if Simulator",
+            "Auto-Remediation & Self-Healing",
         ],
     )
     st.divider()
@@ -443,7 +444,7 @@ elif page == "AI Explanation & Evaluation":
 # ---------------------------------------------------------------------------
 # PAGE 4: What-if Simulator
 # ---------------------------------------------------------------------------
-else:
+elif page == "What-if Simulator":
     st.subheader("Interactive What-if Stress Simulator")
     st.caption(
         "Adjust operating conditions to compare Baseline vs. Modified health, "
@@ -561,3 +562,150 @@ else:
             )
 
     st.info(sim["disclaimer"])
+
+    if mod_res["risk_category"] in ("Warning", "Critical") or mod_res["physics"]["tj_c"] >= 90.0:
+        with st.expander("🛠️ Auto-Find Solution & Correct This Stress State", expanded=True):
+            fix = chipguard_api.find_optimal_correction(
+                modified_inputs,
+                current_health=mod_res["health_score"],
+            )
+            f1, f2, f3, f4 = st.columns(4)
+            f1.metric("Corrected Tj", f"{fix['after']['tj_c']:.1f} °C", f"{-fix['impact']['tj_c_drop']:+.1f} °C")
+            f2.metric("Corrected Power", f"{fix['after']['power_w']:.2f} W", f"{-fix['impact']['power_w_drop']:+.2f} W")
+            f3.metric("Damage Rate Cut", f"{fix['impact']['damage_reduction_pct']:.1f}%", f"{fix['impact']['life_extension_factor']:.1f}× life")
+            f4.metric("Projected RUL", f"{fix['after']['projected_rul_hours']:.0f} h", f"+{fix['impact']['projected_rul_gain_hours']:.0f} h")
+            st.markdown("**Root Causes Detected:** " + " | ".join(fix["root_causes"]))
+            st.markdown("**Auto-Correction Actions:**")
+            for act in fix["actions_taken"]:
+                st.write(f"- {act}")
+
+# ---------------------------------------------------------------------------
+# PAGE 5: Auto-Remediation & Self-Healing
+# ---------------------------------------------------------------------------
+else:
+    st.subheader("Closed-Loop Failure Detection & Auto-Remediation")
+    st.caption(
+        "Automatically detects Warning / Critical chips, diagnoses physical stress root causes, "
+        "computes optimal DVFS / workload / cooling corrections, updates chip states, and resolves/acknowledges alerts."
+    )
+
+    tab_fleet, tab_chip, tab_audit = st.tabs(
+        ["Fleet Auto-Heal", "Single-Chip Inspector", "Remediation Audit Log"]
+    )
+
+    with tab_fleet:
+        at_risk = fleet[fleet["pred_risk_category"].isin(["Warning", "Critical"])]
+        fc1, fc2, fc3 = st.columns(3)
+        fc1.metric("At-Risk Chips Detected", f"{len(at_risk)} / {len(fleet)}")
+        fc2.metric("Warning (Recoverable via DVFS)", int((at_risk["pred_risk_category"] == "Warning").sum()))
+        fc3.metric("Critical (End-of-Life / High Stress)", int((at_risk["pred_risk_category"] == "Critical").sum()))
+
+        if st.button("🚀 Detect & Auto-Correct At-Risk Fleet", type="primary"):
+            with st.spinner("Scanning fleet, optimizing operating points, and persisting corrections..."):
+                summary = chipguard_api.auto_remediate_fleet(auto_apply=True)
+            st.session_state["last_fleet_remediation"] = summary
+
+        summary = st.session_state.get("last_fleet_remediation")
+        if summary is not None:
+            r1, r2, r3, r4 = st.columns(4)
+            r1.metric("Chips Scanned", summary["total_chips_scanned"])
+            r2.metric("Auto-Corrected (DVFS/Cooling)", summary["auto_corrected_count"])
+            r3.metric("Failover / Replace Needed", summary["failover_required_count"])
+            r4.metric("Avg Damage Rate Cut", f"{summary['avg_damage_reduction_pct']:.1f}%")
+
+            rows = [
+                {
+                    "Chip ID": r["chip_id"],
+                    "Regime": r["regime"],
+                    "Detected Risk": r["detected_risk_category"],
+                    "Health (%)": r["detected_health_score"],
+                    "Outcome": r["status"],
+                    "Tj Before → After (°C)": f"{r['before']['tj_c']:.1f} → {r['after']['tj_c']:.1f}",
+                    "Damage Cut (%)": r["impact"]["damage_reduction_pct"],
+                    "RUL Gain (h)": f"+{r['impact']['projected_rul_gain_hours']:.0f}",
+                    "Primary Action": r["actions_taken"][0],
+                }
+                for r in summary["results"]
+            ]
+            st.dataframe(pd.DataFrame(rows), width="stretch", hide_index=True)
+
+    with tab_chip:
+        chip_ids = chipguard_api.get_chip_ids()
+        sel_chip = st.selectbox("Select Chip to Inspect & Remediate", chip_ids, key="rem_chip")
+        hist = _load_chip_history(sel_chip)
+        max_idx = len(hist) - 1
+        # Default near ~65% life so judges can also test mid-life Warning auto-correction easily
+        default_idx = min(max_idx, max(0, int(max_idx * 0.65)))
+        hour_idx = st.slider(
+            "Inspect Operating Hour Index",
+            min_value=0,
+            max_value=max_idx,
+            value=default_idx,
+            key="rem_hour_idx",
+        )
+        snap = hist.iloc[hour_idx]
+        st.caption(
+            f"Runtime: **{snap['runtime_hours']:.0f} h** | Regime: **{snap['regime']}** | "
+            f"Predicted Health: **{snap['pred_health_score']:.1f}%** ({snap['pred_risk_category']})"
+        )
+
+        if st.button("🛠️ Auto-Diagnose & Apply Correction for This Chip", key="rem_single_btn"):
+            single_res = chipguard_api.auto_remediate_chip(
+                chip_id=sel_chip,
+                auto_apply=True,
+                hour_index=hour_idx,
+            )
+            st.session_state["last_single_remediation"] = single_res
+
+        single_res = st.session_state.get("last_single_remediation")
+        if single_res is not None and single_res["chip_id"] == sel_chip:
+            st.markdown(f"**Outcome:** `{single_res['status']}` | **Storage:** `{single_res['storage_mode']}`")
+            sc1, sc2, sc3, sc4 = st.columns(4)
+            sc1.metric(
+                "Junction Temp Tj",
+                f"{single_res['after']['tj_c']:.1f} °C",
+                f"{-single_res['impact']['tj_c_drop']:+.1f} °C",
+            )
+            sc2.metric(
+                "Electrical Power",
+                f"{single_res['after']['power_w']:.2f} W",
+                f"{-single_res['impact']['power_w_drop']:+.2f} W",
+            )
+            sc3.metric(
+                "Damage Rate Reduction",
+                f"{single_res['impact']['damage_reduction_pct']:.1f}%",
+                f"{single_res['impact']['life_extension_factor']:.1f}× life",
+            )
+            sc4.metric(
+                "Projected RUL",
+                f"{single_res['after']['projected_rul_hours']:.0f} h",
+                f"+{single_res['impact']['projected_rul_gain_hours']:.0f} h",
+            )
+            st.markdown("**Root Causes Diagnosed:**")
+            for cause in single_res["root_causes"]:
+                st.write(f"- {cause}")
+            st.markdown("**Applied Corrections:**")
+            for act in single_res["actions_taken"]:
+                st.write(f"- {act}")
+
+    with tab_audit:
+        logs = chipguard_api.get_remediation_history(limit=50)
+        if not logs:
+            st.info("No remediations logged yet. Run Fleet Auto-Heal or Single-Chip Inspector to generate audit entries.")
+        else:
+            log_df = pd.DataFrame(
+                [
+                    {
+                        "ID": item.get("id", ""),
+                        "Chip": item.get("chip_id", ""),
+                        "Risk": item.get("detected_risk", ""),
+                        "Health (%)": item.get("detected_health_score", ""),
+                        "Outcome": item.get("remediation_status", ""),
+                        "Damage Cut (%)": item.get("damage_reduction_pct", ""),
+                        "RUL Gain (h)": item.get("projected_rul_gain_hours", ""),
+                        "Timestamp": item.get("created_at", ""),
+                    }
+                    for item in logs
+                ]
+            )
+            st.dataframe(log_df, width="stretch", hide_index=True)

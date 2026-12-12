@@ -69,6 +69,15 @@ service cloud.firestore {
     //   - updated_at: timestamp (required on update, == request.time)
     //   - severity, chip_id, message, created_at, etc. (server-managed)
     //
+    // Collection: remediations
+    // Document ID: {remediationId}
+    // Managed by: Python backend via Firebase Admin SDK (clients read-only)
+    // Fields:
+    //   - chip_id, detected_risk, detected_health_score, remediation_status,
+    //     root_causes, actions_taken, corrected_inputs,
+    //     damage_reduction_pct, projected_rul_gain_hours,
+    //     created_by, created_at
+    //
     // ===============================================================
 
     // ===============================================================
@@ -271,7 +280,13 @@ service cloud.firestore {
       allow update: if isAuthenticated() && isValidAlertStatusUpdate(request.resource.data);
     }
 
-    // 7. Default deny catch-all for any unspecified collection or path
+    // 7. Auto-remediation audit logs (server-managed via Admin SDK, clients read-only)
+    match /remediations/{remediationId} {
+      allow read: if isAuthenticated();
+      allow write: if false;
+    }
+
+    // 8. Default deny catch-all for any unspecified collection or path
     match /{document=**} {
       allow read, write: if false;
     }

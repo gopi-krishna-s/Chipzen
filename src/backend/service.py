@@ -5,8 +5,16 @@ from __future__ import annotations
 from typing import Any
 
 from ..prediction import ChipGuardPredictor
+from ..remediation import find_optimal_correction
 from .repository import BackendRepository, get_repository
-from .schemas import AlertDoc, ChipSnapshotDoc, PredictionDoc, WhatIfDoc, utc_now_iso
+from .schemas import (
+    AlertDoc,
+    ChipSnapshotDoc,
+    PredictionDoc,
+    RemediationDoc,
+    WhatIfDoc,
+    utc_now_iso,
+)
 
 
 class ChipGuardBackendService:
@@ -134,4 +142,124 @@ class ChipGuardBackendService:
             "chips_synced": chips_synced,
             "alerts_synced": alerts_synced,
             "report_synced": True,
+        }
+
+    def auto_remediate_chip(
+        self,
+        chip_id: str,
+        auto_apply: bool = True,
+        created_by: str = "auto-remediator",
+        hour_index: int = -1,
+    ) -> dict[str, Any]:
+        """Detect chip risk state, find optimal correction, and optionally apply & log it."""
+        hist = self.predictor.predict_chip_history(chip_id)
+        row = hist.iloc[hour_index]
+        pred_health = float(row["pred_health_score"])
+        pred_risk = str(row["pred_risk_category"])
+
+        current_inputs = {
+            "voltage_v": float(row["voltage_v"]),
+            "current_a": float(row["current_a"]),
+            "ambient_temp_c": float(row["ambient_temp_c"]),
+            "freq_ghz": float(row["freq_ghz"]),
+            "workload_pct": float(row["workload_pct"]),
+            "runtime_hours": float(row["runtime_hours"]),
+            "r_theta_ja": float(row["r_theta_ja"]),
+            "eff_area_mm2": float(row["eff_area_mm2"]),
+        }
+
+        plan = find_optimal_correction(current_inputs, current_health=pred_health)
+        now = utc_now_iso()
+        remediation_id: str | None = None
+
+        if auto_apply and plan["status"] != "healthy_no_action":
+            rem_doc = RemediationDoc(
+                chip_id=chip_id,
+                detected_risk=pred_risk,
+                detected_health_score=round(pred_health, 2),
+                remediation_status=plan["status"],
+                root_causes=plan["root_causes"],
+                actions_taken=plan["actions_taken"],
+                corrected_inputs={k: float(v) for k, v in plan["after"]["inputs"].items()},
+                damage_reduction_pct=float(plan["impact"]["damage_reduction_pct"]),
+                projected_rul_gain_hours=float(plan["impact"]["projected_rul_gain_hours"]),
+                created_by=created_by,
+                created_at=now,
+            )
+            remediation_id = self.repo.save_remediation(rem_doc.to_dict())
+
+            # Update chip snapshot and resolve/acknowledge open risk alert
+            self.repo.upsert_chip_snapshot(
+                chip_id,
+                {
+                    "chip_id": chip_id,
+                    "remediation_status": plan["status"],
+                    "corrected_inputs": rem_doc.corrected_inputs,
+                    "damage_reduction_pct": rem_doc.damage_reduction_pct,
+                    "projected_rul_gain_hours": rem_doc.projected_rul_gain_hours,
+                    "remediated_at": now,
+                },
+            )
+            alert_id = f"{chip_id}-risk-0"
+            new_alert_status = "resolved" if plan["status"] == "auto_corrected" else "acknowledged"
+            try:
+                self.repo.update_alert_status(alert_id, new_alert_status)
+            except Exception:
+                # Alert may not exist yet if sync_fleet_and_alerts hasn't run
+                alert = AlertDoc(
+                    chip_id=chip_id,
+                    severity="High" if pred_risk == "Critical" else "Medium",
+                    category="Auto-Remediation",
+                    action="; ".join(plan["actions_taken"]),
+                    reason=f"Auto-remediation status: {plan['status']}",
+                    status=new_alert_status,
+                    created_at=now,
+                    updated_at=now,
+                )
+                self.repo.upsert_alert(alert_id, alert.to_dict())
+
+        return {
+            "chip_id": chip_id,
+            "regime": str(row["regime"]),
+            "detected_health_score": round(pred_health, 2),
+            "detected_risk_category": pred_risk,
+            "remediation_id": remediation_id,
+            "storage_mode": self.storage_mode,
+            "auto_applied": bool(auto_apply and plan["status"] != "healthy_no_action"),
+            **plan,
+        }
+
+    def auto_remediate_fleet(
+        self,
+        auto_apply: bool = True,
+        target_risks: tuple[str, ...] = ("Warning", "Critical"),
+        created_by: str = "auto-remediator",
+    ) -> dict[str, Any]:
+        """Scan fleet for at-risk/failing chips, compute fixes, and apply corrections."""
+        fleet_df = self.predictor.get_fleet_overview()
+        flagged = fleet_df[fleet_df["pred_risk_category"].isin(target_risks)]
+
+        results: list[dict[str, Any]] = []
+        auto_corrected_count = 0
+        failover_count = 0
+        total_damage_red = 0.0
+
+        for chip_id in flagged["chip_id"].tolist():
+            res = self.auto_remediate_chip(chip_id=chip_id, auto_apply=auto_apply, created_by=created_by)
+            results.append(res)
+            if res["status"] == "auto_corrected":
+                auto_corrected_count += 1
+            elif res["status"] == "failover_required":
+                failover_count += 1
+            total_damage_red += float(res["impact"]["damage_reduction_pct"])
+
+        avg_damage_red = round(total_damage_red / max(len(results), 1), 2)
+        return {
+            "storage_mode": self.storage_mode,
+            "total_chips_scanned": int(len(fleet_df)),
+            "at_risk_detected": int(len(results)),
+            "auto_corrected_count": auto_corrected_count,
+            "failover_required_count": failover_count,
+            "avg_damage_reduction_pct": avg_damage_red,
+            "results": results,
         }

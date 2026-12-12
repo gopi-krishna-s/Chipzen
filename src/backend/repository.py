@@ -47,6 +47,12 @@ class BackendRepository(ABC):
     @abstractmethod
     def save_model_report(self, report_id: str, data: dict[str, Any]) -> None: ...
 
+    @abstractmethod
+    def save_remediation(self, record: dict[str, Any]) -> str: ...
+
+    @abstractmethod
+    def list_remediations(self, limit: int = 50) -> list[dict[str, Any]]: ...
+
 
 class LocalFallbackRepository(BackendRepository):
     """Lightweight JSON-file store used automatically when Firebase is not configured."""
@@ -122,6 +128,18 @@ class LocalFallbackRepository(BackendRepository):
         items[report_id] = dict(data)
         self._write_collection("model_reports", items)
 
+    def save_remediation(self, record: dict[str, Any]) -> str:
+        doc_id = f"rem-{uuid.uuid4().hex[:10]}"
+        items = self._read_collection("remediations")
+        items[doc_id] = {"id": doc_id, **record}
+        self._write_collection("remediations", items)
+        return doc_id
+
+    def list_remediations(self, limit: int = 50) -> list[dict[str, Any]]:
+        items = list(self._read_collection("remediations").values())
+        items.sort(key=lambda x: x.get("created_at", ""), reverse=True)
+        return items[:limit]
+
 
 class FirestoreRepository(BackendRepository):
     """Cloud Firestore repository powered by the Firebase Admin SDK."""
@@ -176,6 +194,20 @@ class FirestoreRepository(BackendRepository):
 
     def save_model_report(self, report_id: str, data: dict[str, Any]) -> None:
         self.db.collection("model_reports").document(report_id).set(data, merge=True)
+
+    def save_remediation(self, record: dict[str, Any]) -> str:
+        ref = self.db.collection("remediations").document()
+        ref.set(record)
+        return ref.id
+
+    def list_remediations(self, limit: int = 50) -> list[dict[str, Any]]:
+        docs = (
+            self.db.collection("remediations")
+            .order_by("created_at", direction="DESCENDING")
+            .limit(limit)
+            .stream()
+        )
+        return [{"id": d.id, **d.to_dict()} for d in docs]
 
 
 def get_repository(prefer_firebase: bool = True) -> BackendRepository:

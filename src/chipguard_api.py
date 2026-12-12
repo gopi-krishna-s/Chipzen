@@ -121,3 +121,42 @@ def get_chip_history_with_lstm(chip_id: str) -> pd.DataFrame:
     if not is_lstm_available():
         return hist
     return predict_chip_lstm_history(hist)
+
+
+def find_optimal_correction(
+    inputs: dict[str, float],
+    current_health: float | None = None,
+) -> dict[str, Any]:
+    """Find optimal DVFS/workload/cooling adjustments for an operating state."""
+    from .remediation import find_optimal_correction as _find_fix
+
+    return _find_fix(inputs=inputs, current_health=current_health)
+
+
+def auto_remediate_chip(
+    chip_id: str,
+    auto_apply: bool = True,
+    hour_index: int = -1,
+) -> dict[str, Any]:
+    """Detect failure/stress on one chip, find a fix, and optionally apply & log it."""
+    return get_backend_service().auto_remediate_chip(
+        chip_id=chip_id,
+        auto_apply=auto_apply,
+        hour_index=hour_index,
+    )
+
+
+def auto_remediate_fleet(
+    auto_apply: bool = True,
+    target_risks: tuple[str, ...] = ("Warning", "Critical"),
+) -> dict[str, Any]:
+    """Scan all chips, detect Warning/Critical units, auto-find solutions, and apply."""
+    return get_backend_service().auto_remediate_fleet(
+        auto_apply=auto_apply,
+        target_risks=target_risks,
+    )
+
+
+def get_remediation_history(limit: int = 50) -> list[dict[str, Any]]:
+    """Return recent persisted auto-remediation audit logs."""
+    return get_backend_service().repo.list_remediations(limit=limit)
