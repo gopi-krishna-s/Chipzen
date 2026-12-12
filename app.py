@@ -143,7 +143,7 @@ if page == "Overview Dashboard":
             text="Chips",
         )
         fig_risk.update_layout(showlegend=False, height=340, margin=dict(t=45, b=20, l=20, r=20))
-        st.plotly_chart(fig_risk, use_container_width=True)
+        st.plotly_chart(fig_risk, width="stretch")
 
     with col_right:
         fig_tj = px.scatter(
@@ -158,7 +158,7 @@ if page == "Overview Dashboard":
             labels={"tj_c": "Junction Temp Tj (°C)", "pred_health_score": "Predicted Health (%)"},
         )
         fig_tj.update_layout(height=340, margin=dict(t=45, b=20, l=20, r=20))
-        st.plotly_chart(fig_tj, use_container_width=True)
+        st.plotly_chart(fig_tj, width="stretch")
 
     st.markdown("#### Fleet Telemetry & Prediction Snapshot")
     regime_filter = st.multiselect(
@@ -181,7 +181,7 @@ if page == "Overview Dashboard":
     ]
     st.dataframe(
         filtered[display_cols].sort_values("pred_health_score"),
-        use_container_width=True,
+        width="stretch",
         hide_index=True,
     )
 
@@ -237,7 +237,7 @@ elif page == "Individual Chip Analysis":
             height=360,
             margin=dict(t=45, b=25, l=20, r=20),
         )
-        st.plotly_chart(fig_h, use_container_width=True)
+        st.plotly_chart(fig_h, width="stretch")
 
     with c_right:
         fig_rul = go.Figure()
@@ -283,7 +283,7 @@ elif page == "Individual Chip Analysis":
             height=360,
             margin=dict(t=45, b=25, l=20, r=20),
         )
-        st.plotly_chart(fig_rul, use_container_width=True)
+        st.plotly_chart(fig_rul, width="stretch")
 
     fig_stress = go.Figure()
     fig_stress.add_trace(go.Scatter(x=hist["runtime_hours"], y=hist["tj_c"], name="Junction Temp Tj (°C)"))
@@ -298,7 +298,7 @@ elif page == "Individual Chip Analysis":
         height=310,
         margin=dict(t=45, b=25, l=20, r=20),
     )
-    st.plotly_chart(fig_stress, use_container_width=True)
+    st.plotly_chart(fig_stress, width="stretch")
 
 # ---------------------------------------------------------------------------
 # PAGE 3: AI Explanation & Evaluation
@@ -337,7 +337,7 @@ elif page == "AI Explanation & Evaluation":
             color_discrete_sequence=["#0ea5e9"],
         )
         fig_imp.update_layout(height=360, margin=dict(t=45, b=20, l=20, r=20))
-        st.plotly_chart(fig_imp, use_container_width=True)
+        st.plotly_chart(fig_imp, width="stretch")
 
     with col_b:
         drv_df = pd.DataFrame(chipguard_api.get_stress_driver_importance(top_k=10))
@@ -351,7 +351,7 @@ elif page == "AI Explanation & Evaluation":
             color_discrete_sequence=["#f59e0b"],
         )
         fig_drv.update_layout(height=360, margin=dict(t=45, b=20, l=20, r=20))
-        st.plotly_chart(fig_drv, use_container_width=True)
+        st.plotly_chart(fig_drv, width="stretch")
 
     cm = clf["confusion_matrix"]
     labels = clf["labels"]
@@ -365,7 +365,7 @@ elif page == "AI Explanation & Evaluation":
         labels=dict(x="Predicted Risk", y="True Risk", color="Count"),
     )
     fig_cm.update_layout(height=340, margin=dict(t=45, b=20, l=20, r=20))
-    st.plotly_chart(fig_cm, use_container_width=True)
+    st.plotly_chart(fig_cm, width="stretch")
 
 # ---------------------------------------------------------------------------
 # PAGE 4: What-if Simulator
@@ -475,7 +475,7 @@ else:
             title="5-Pillar Stress Breakdown (Modified State)",
         )
         fig_sb.update_layout(height=340, margin=dict(t=45, b=20, l=20, r=20))
-        st.plotly_chart(fig_sb, use_container_width=True)
+        st.plotly_chart(fig_sb, width="stretch")
 
     with col_rec:
         st.markdown("#### Smart Maintenance Recommendations")
