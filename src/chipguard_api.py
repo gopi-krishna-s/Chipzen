@@ -104,3 +104,20 @@ def get_risk_thresholds() -> dict[str, float]:
         "healthy_min": config.HEALTHY_THRESHOLD,
         "warning_min": config.WARNING_THRESHOLD,
     }
+
+
+def get_lstm_benchmark() -> dict[str, Any] | None:
+    """Return Random Forest vs. PyTorch LSTM benchmark metrics, if trained."""
+    from .lstm_model import load_lstm_benchmark
+
+    return load_lstm_benchmark()
+
+
+def get_chip_history_with_lstm(chip_id: str) -> pd.DataFrame:
+    """Return chip history with optional LSTM sequence predictions overlaid."""
+    from .lstm_model import is_lstm_available, predict_chip_lstm_history
+
+    hist = get_chip_history(chip_id)
+    if not is_lstm_available():
+        return hist
+    return predict_chip_lstm_history(hist)

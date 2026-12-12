@@ -1,0 +1,74 @@
+{
+  "lstm": {
+    "engine": "numpy_lstm",
+    "uses_cumulative_damage": false,
+    "seq_len_hours": 20,
+    "num_features": 11,
+    "features": [
+      "voltage_v",
+      "current_a",
+      "ambient_temp_c",
+      "freq_ghz",
+      "workload_pct",
+      "power_w",
+      "tj_c",
+      "current_density_a_mm2",
+      "arrhenius_factor",
+      "em_stress_index",
+      "instant_damage_rate"
+    ],
+    "epochs": 18,
+    "train_time_sec": 5.0,
+    "final_train_loss": 0.01212,
+    "model_size_mb": 0.021,
+    "health_score": {
+      "mae": 10.025,
+      "rmse": 13.03,
+      "r2": 0.7901
+    },
+    "rul_hours": {
+      "mae": 63.8,
+      "rmse": 88.11,
+      "r2": 0.6664,
+      "conformal": {
+        "target_coverage": 0.9,
+        "empirical_coverage": 0.8895,
+        "mean_interval_width": 245.85,
+        "median_interval_width": 266.54,
+        "q_hat": 133.27,
+        "n_calibration": 5503,
+        "calibration_mode": "row_pooled"
+      }
+    }
+  },
+  "random_forest": {
+    "uses_cumulative_damage": true,
+    "num_features": 23,
+    "model_size_mb": 12.22,
+    "health_score": {
+      "mae": 2.97,
+      "rmse": 4.255,
+      "r2": 0.9776
+    },
+    "rul_hours": {
+      "mae": 11.82,
+      "rmse": 22.59,
+      "r2": 0.9781,
+      "conformal": {
+        "target_coverage": 0.9,
+        "empirical_coverage": 0.954,
+        "mean_interval_width": 99.36,
+        "median_interval_width": 104.48,
+        "q_hat": 52.24,
+        "n_calibration": 5503,
+        "calibration_mode": "row_pooled"
+      }
+    }
+  },
+  "split": {
+    "train_chips": 60,
+    "calibration_chips": 20,
+    "test_chips": 20,
+    "test_rows": 5310
+  }
+}

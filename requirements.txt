@@ -9,3 +9,5 @@ plotly>=5.20
 # shap>=0.45
 # Optional: Firebase Admin SDK for Cloud Firestore persistence (automatic local fallback if omitted)
 # firebase-admin>=6.5
+# Optional: PyTorch (CPU) to accelerate the LSTM sequence benchmark (built-in NumPy LSTM runs automatically without torch)
+# torch>=2.5

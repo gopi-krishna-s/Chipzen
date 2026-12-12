@@ -74,6 +74,11 @@ def _load_chip_history(chip_id: str) -> pd.DataFrame:
     return chipguard_api.get_chip_history(chip_id)
 
 
+@st.cache_data(show_spinner=False)
+def _load_chip_history_lstm(chip_id: str) -> pd.DataFrame:
+    return chipguard_api.get_chip_history_with_lstm(chip_id)
+
+
 def _risk_badge(label: str) -> str:
     color = RISK_COLORS.get(label, "#64748b")
     return f'<span class="risk-badge" style="background:{color};">{label}</span>'
@@ -192,8 +197,17 @@ elif page == "Individual Chip Analysis":
     st.subheader("Individual Chip Degradation & Reliability Analysis")
 
     chip_ids = chipguard_api.get_chip_ids()
-    selected_chip = st.selectbox("Select Chip ID", chip_ids, index=0)
-    hist = _load_chip_history(selected_chip)
+    sel_col, opt_col = st.columns([2, 1.5])
+    with sel_col:
+        selected_chip = st.selectbox("Select Chip ID", chip_ids, index=0)
+    lstm_bench = chipguard_api.get_lstm_benchmark()
+    with opt_col:
+        show_lstm = st.checkbox(
+            "Overlay LSTM sequence model (no cumulative_damage)",
+            value=False,
+            disabled=lstm_bench is None,
+        )
+    hist = _load_chip_history_lstm(selected_chip) if show_lstm else _load_chip_history(selected_chip)
     latest = hist.iloc[-1]
 
     k1, k2, k3, k4 = st.columns(4)
@@ -224,10 +238,19 @@ elif page == "Individual Chip Analysis":
             go.Scatter(
                 x=hist["runtime_hours"],
                 y=hist["pred_health_score"],
-                name="Predicted Health",
+                name="Random Forest Health",
                 line=dict(color="#0ea5e9", width=2.5),
             )
         )
+        if show_lstm and "lstm_health_score" in hist.columns:
+            fig_h.add_trace(
+                go.Scatter(
+                    x=hist["runtime_hours"],
+                    y=hist["lstm_health_score"],
+                    name="LSTM Health (no cum. dmg)",
+                    line=dict(color="#a855f7", width=2.2, dash="dash"),
+                )
+            )
         fig_h.add_hline(y=70, line_dash="dash", line_color="#22c55e", annotation_text="Healthy ≥70%")
         fig_h.add_hline(y=40, line_dash="dash", line_color="#ef4444", annotation_text="Critical <40%")
         fig_h.update_layout(
@@ -264,10 +287,19 @@ elif page == "Individual Chip Analysis":
             go.Scatter(
                 x=hist["runtime_hours"],
                 y=hist["pred_rul_hours"],
-                name="Predicted RUL",
+                name="Random Forest RUL",
                 line=dict(color="#0284c7", width=2.5),
             )
         )
+        if show_lstm and "lstm_rul_hours" in hist.columns:
+            fig_rul.add_trace(
+                go.Scatter(
+                    x=hist["runtime_hours"],
+                    y=hist["lstm_rul_hours"],
+                    name="LSTM RUL (no cum. dmg)",
+                    line=dict(color="#a855f7", width=2.2, dash="dash"),
+                )
+            )
         fig_rul.add_trace(
             go.Scatter(
                 x=hist["runtime_hours"],
@@ -366,6 +398,47 @@ elif page == "AI Explanation & Evaluation":
     )
     fig_cm.update_layout(height=340, margin=dict(t=45, b=20, l=20, r=20))
     st.plotly_chart(fig_cm, width="stretch")
+
+    # Random Forest vs. PyTorch LSTM apples-to-apples benchmark
+    lstm_bench = chipguard_api.get_lstm_benchmark()
+    if lstm_bench is not None:
+        st.divider()
+        st.markdown("#### Model Benchmark: Random Forest vs. LSTM (Same 20 Unseen Test Chips)")
+        rf_b = lstm_bench["random_forest"]
+        ls_b = lstm_bench["lstm"]
+        engine_label = "PyTorch LSTM" if ls_b.get("engine") == "pytorch_lstm" else "LSTM (NumPy BPTT)"
+        bench_df = pd.DataFrame(
+            [
+                {
+                    "Model": "Random Forest (Main)",
+                    "Uses cumulative_damage": "Yes",
+                    "Features": rf_b["num_features"],
+                    "Health R²": f"{rf_b['health_score']['r2']:.4f}",
+                    "Health MAE": f"{rf_b['health_score']['mae']:.2f}",
+                    "RUL R²": f"{rf_b['rul_hours']['r2']:.4f}",
+                    "RUL MAE (h)": f"{rf_b['rul_hours']['mae']:.1f}",
+                    "Conformal Cov (90% target)": f"{rf_b['rul_hours']['conformal']['empirical_coverage'] * 100:.1f}%",
+                    "Model Size (MB)": f"{rf_b['model_size_mb']:.2f}",
+                },
+                {
+                    "Model": f"{engine_label} ({ls_b['seq_len_hours']}h window)",
+                    "Uses cumulative_damage": "No (sequence only)",
+                    "Features": ls_b["num_features"],
+                    "Health R²": f"{ls_b['health_score']['r2']:.4f}",
+                    "Health MAE": f"{ls_b['health_score']['mae']:.2f}",
+                    "RUL R²": f"{ls_b['rul_hours']['r2']:.4f}",
+                    "RUL MAE (h)": f"{ls_b['rul_hours']['mae']:.1f}",
+                    "Conformal Cov (90% target)": f"{ls_b['rul_hours']['conformal']['empirical_coverage'] * 100:.1f}%",
+                    "Model Size (MB)": f"{ls_b['model_size_mb']:.3f}",
+                },
+            ]
+        )
+        st.dataframe(bench_df, width="stretch", hide_index=True)
+        st.caption(
+            f"LSTM trained purely from {ls_b['seq_len_hours']}-hour telemetry/physics windows "
+            f"(no cumulative_damage, no runtime_hours) in {ls_b['train_time_sec']:.1f}s. "
+            "Random Forest powers the live single-row What-if Simulator."
+        )
 
 # ---------------------------------------------------------------------------
 # PAGE 4: What-if Simulator
