@@ -50,8 +50,14 @@
     {
       "feature": "em_stress_index",
       "label": "Electromigration Stress Index",
-      "importance": 0.99029,
-      "importance_pct": 99.03
+      "importance": 0.99043,
+      "importance_pct": 99.04
+    },
+    {
+      "feature": "tj_c",
+      "label": "Junction Temp Tj (\u00b0C)",
+      "importance": 0.00295,
+      "importance_pct": 0.3
     },
     {
       "feature": "thermal_stress_ratio",
@@ -62,49 +68,43 @@
     {
       "feature": "arrhenius_factor",
       "label": "Arrhenius Thermal Factor",
-      "importance": 0.00272,
-      "importance_pct": 0.27
-    },
-    {
-      "feature": "tj_c",
-      "label": "Junction Temp Tj (\u00b0C)",
-      "importance": 0.00268,
-      "importance_pct": 0.27
+      "importance": 0.0025,
+      "importance_pct": 0.25
     },
     {
       "feature": "workload_pct",
       "label": "Workload (%)",
-      "importance": 0.00034,
+      "importance": 0.00031,
       "importance_pct": 0.03
     },
     {
       "feature": "workload_factor",
       "label": "Workload Stress Factor",
-      "importance": 0.00033,
+      "importance": 0.00031,
       "importance_pct": 0.03
     },
     {
       "feature": "eff_area_mm2",
       "label": "Effective Area (mm\u00b2)",
-      "importance": 0.0003,
+      "importance": 0.00029,
       "importance_pct": 0.03
+    },
+    {
+      "feature": "freq_ghz",
+      "label": "Clock Frequency (GHz)",
+      "importance": 6e-05,
+      "importance_pct": 0.01
     },
     {
       "feature": "current_density_a_mm2",
       "label": "Current Density (A/mm\u00b2)",
-      "importance": 7e-05,
+      "importance": 5e-05,
       "importance_pct": 0.01
     },
     {
       "feature": "freq_stress_factor",
       "label": "Frequency Stress Factor",
-      "importance": 7e-05,
-      "importance_pct": 0.01
-    },
-    {
-      "feature": "current_a",
-      "label": "Current Draw (A)",
-      "importance": 6e-05,
+      "importance": 5e-05,
       "importance_pct": 0.01
     }
   ],
@@ -278,7 +278,7 @@
   },
   "explainability_method": "feature_importance_sensitivity",
   "conformal_alpha": 0.1,
-  "conformal_q_hat": 52.61818906402243,
+  "conformal_q_hat": 52.24012834260782,
   "conformal_mode": "row_pooled",
   "split": {
     "train_chips": [

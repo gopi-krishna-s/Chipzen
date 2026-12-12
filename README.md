@@ -48,12 +48,12 @@ Smart Maintenance Recommendations  ──►  src/chipguard_api.py  ──►  S
 
 | Metric | Value |
 | :--- | ---: |
-| **Health Score MAE / RMSE / R²** | `2.975` / `4.264` / `0.9775` |
-| **RUL MAE / RMSE / R²** | `11.44 h` / `22.06 h` / `0.9791` |
-| **Conformal RUL Coverage (90% target)** | `95.5%` (mean width `100.00 h`, `±52.62 h`) |
-| **Failure Risk Accuracy** | `93.31%` |
-| **Precision / Recall / F1 (Macro)** | `0.9323` / `0.9366` / `0.9336` |
-| **False Alarm Rate (Non-Critical → Critical)** | `2.27%` |
+| **Health Score MAE / RMSE / R²** | `2.970` / `4.255` / `0.9776` |
+| **RUL MAE / RMSE / R²** | `11.82 h` / `22.59 h` / `0.9781` |
+| **Conformal RUL Coverage (90% target)** | `95.4%` (mean width `99.36 h`) |
+| **Failure Risk Accuracy** | `93.50%` |
+| **Precision / Recall (Macro)** | `0.9342` / `0.9383` |
+| **False Alarm Rate (Healthy → Alert)** | `8.10%` |
 
 See [`reports/evaluation_summary.md`](reports/evaluation_summary.md) for the full report.
 

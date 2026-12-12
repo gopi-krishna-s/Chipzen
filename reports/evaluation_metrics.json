@@ -111,33 +111,33 @@
     "test_rows": 5310
   },
   "health_score": {
-    "mae": 2.975,
-    "rmse": 4.264,
-    "r2": 0.9775
+    "mae": 2.97,
+    "rmse": 4.255,
+    "r2": 0.9776
   },
   "rul_hours": {
-    "mae": 11.44,
-    "rmse": 22.06,
-    "r2": 0.9791,
+    "mae": 11.82,
+    "rmse": 22.59,
+    "r2": 0.9781,
     "conformal": {
       "target_coverage": 0.9,
-      "empirical_coverage": 0.9554,
-      "mean_interval_width": 100.0,
-      "median_interval_width": 105.24,
-      "q_hat": 52.62,
+      "empirical_coverage": 0.954,
+      "mean_interval_width": 99.36,
+      "median_interval_width": 104.48,
+      "q_hat": 52.24,
       "n_calibration": 5503,
       "calibration_mode": "row_pooled"
     }
   },
   "risk_classification": {
-    "accuracy": 0.9331,
-    "precision_macro": 0.9323,
-    "recall_macro": 0.9366,
-    "f1_macro": 0.9336,
-    "precision_weighted": 0.9359,
-    "recall_weighted": 0.9331,
-    "false_alarm_rate_any_alert": 0.0833,
-    "false_alarm_rate_critical": 0.0227,
+    "accuracy": 0.935,
+    "precision_macro": 0.9342,
+    "recall_macro": 0.9383,
+    "f1_macro": 0.9355,
+    "precision_weighted": 0.9377,
+    "recall_weighted": 0.935,
+    "false_alarm_rate_any_alert": 0.081,
+    "false_alarm_rate_critical": 0.022,
     "labels": [
       "Healthy",
       "Warning",
@@ -145,19 +145,19 @@
     ],
     "confusion_matrix": [
       [
-        2002,
-        182,
+        2007,
+        177,
         0
       ],
       [
-        26,
-        1748,
-        92
+        25,
+        1752,
+        89
       ],
       [
         0,
-        55,
-        1205
+        54,
+        1206
       ]
     ]
   },
@@ -167,70 +167,76 @@
       {
         "feature": "cumulative_damage",
         "label": "Cumulative Damage (Miner's)",
-        "importance": 0.98708,
-        "importance_pct": 98.71
+        "importance": 0.98778,
+        "importance_pct": 98.78
       },
       {
         "feature": "eff_area_mm2",
         "label": "Effective Area (mm\u00b2)",
-        "importance": 0.0025,
-        "importance_pct": 0.25
+        "importance": 0.00239,
+        "importance_pct": 0.24
       },
       {
         "feature": "runtime_hours",
         "label": "Runtime (hours)",
-        "importance": 0.00241,
-        "importance_pct": 0.24
+        "importance": 0.00233,
+        "importance_pct": 0.23
       },
       {
         "feature": "r_theta_ja",
         "label": "Thermal Resistance R\u03b8JA (\u00b0C/W)",
-        "importance": 0.00163,
+        "importance": 0.0016,
         "importance_pct": 0.16
-      },
-      {
-        "feature": "freq_ghz",
-        "label": "Clock Frequency (GHz)",
-        "importance": 0.00115,
-        "importance_pct": 0.12
-      },
-      {
-        "feature": "ambient_temp_c",
-        "label": "Ambient Temp (\u00b0C)",
-        "importance": 0.00112,
-        "importance_pct": 0.11
       },
       {
         "feature": "freq_stress_factor",
         "label": "Frequency Stress Factor",
+        "importance": 0.00114,
+        "importance_pct": 0.11
+      },
+      {
+        "feature": "freq_ghz",
+        "label": "Clock Frequency (GHz)",
         "importance": 0.0011,
+        "importance_pct": 0.11
+      },
+      {
+        "feature": "ambient_temp_c",
+        "label": "Ambient Temp (\u00b0C)",
+        "importance": 0.00106,
         "importance_pct": 0.11
       },
       {
         "feature": "tj_c_roll_mean",
         "label": "Rolling Junction Temp (\u00b0C)",
-        "importance": 0.00063,
+        "importance": 0.00058,
         "importance_pct": 0.06
       },
       {
         "feature": "power_w_roll_mean",
         "label": "Rolling Power (W)",
-        "importance": 0.00029,
-        "importance_pct": 0.03
+        "importance": 0.00024,
+        "importance_pct": 0.02
       },
       {
-        "feature": "em_stress_roll_mean",
-        "label": "Rolling EM Stress",
-        "importance": 0.00026,
-        "importance_pct": 0.03
+        "feature": "current_density_a_mm2",
+        "label": "Current Density (A/mm\u00b2)",
+        "importance": 0.00021,
+        "importance_pct": 0.02
       }
     ],
     "stress_driver_importance": [
       {
         "feature": "em_stress_index",
         "label": "Electromigration Stress Index",
-        "importance": 0.99029,
-        "importance_pct": 99.03
+        "importance": 0.99043,
+        "importance_pct": 99.04
+      },
+      {
+        "feature": "tj_c",
+        "label": "Junction Temp Tj (\u00b0C)",
+        "importance": 0.00295,
+        "importance_pct": 0.3
       },
       {
         "feature": "thermal_stress_ratio",
@@ -241,49 +247,43 @@
       {
         "feature": "arrhenius_factor",
         "label": "Arrhenius Thermal Factor",
-        "importance": 0.00272,
-        "importance_pct": 0.27
-      },
-      {
-        "feature": "tj_c",
-        "label": "Junction Temp Tj (\u00b0C)",
-        "importance": 0.00268,
-        "importance_pct": 0.27
+        "importance": 0.0025,
+        "importance_pct": 0.25
       },
       {
         "feature": "workload_pct",
         "label": "Workload (%)",
-        "importance": 0.00034,
+        "importance": 0.00031,
         "importance_pct": 0.03
       },
       {
         "feature": "workload_factor",
         "label": "Workload Stress Factor",
-        "importance": 0.00033,
+        "importance": 0.00031,
         "importance_pct": 0.03
       },
       {
         "feature": "eff_area_mm2",
         "label": "Effective Area (mm\u00b2)",
-        "importance": 0.0003,
+        "importance": 0.00029,
         "importance_pct": 0.03
+      },
+      {
+        "feature": "freq_ghz",
+        "label": "Clock Frequency (GHz)",
+        "importance": 6e-05,
+        "importance_pct": 0.01
       },
       {
         "feature": "current_density_a_mm2",
         "label": "Current Density (A/mm\u00b2)",
-        "importance": 7e-05,
+        "importance": 5e-05,
         "importance_pct": 0.01
       },
       {
         "feature": "freq_stress_factor",
         "label": "Frequency Stress Factor",
-        "importance": 7e-05,
-        "importance_pct": 0.01
-      },
-      {
-        "feature": "current_a",
-        "label": "Current Draw (A)",
-        "importance": 6e-05,
+        "importance": 5e-05,
         "importance_pct": 0.01
       }
     ]

@@ -98,9 +98,9 @@ def train_and_evaluate(
 
     # 1. Health Score Regressor (0–100%)
     health_model = RandomForestRegressor(
-        n_estimators=180,
-        max_depth=16,
-        min_samples_leaf=3,
+        n_estimators=120,
+        max_depth=12,
+        min_samples_leaf=5,
         random_state=seed,
         n_jobs=-1,
     )
@@ -108,9 +108,9 @@ def train_and_evaluate(
 
     # 2. Remaining Useful Life (RUL) Regressor (hours)
     rul_model = RandomForestRegressor(
-        n_estimators=180,
-        max_depth=16,
-        min_samples_leaf=3,
+        n_estimators=120,
+        max_depth=12,
+        min_samples_leaf=5,
         random_state=seed,
         n_jobs=-1,
     )
@@ -118,9 +118,9 @@ def train_and_evaluate(
 
     # 3. Failure Risk Classifier (Healthy / Warning / Critical)
     risk_model = RandomForestClassifier(
-        n_estimators=180,
-        max_depth=16,
-        min_samples_leaf=3,
+        n_estimators=120,
+        max_depth=12,
+        min_samples_leaf=5,
         class_weight="balanced",
         random_state=seed,
         n_jobs=-1,
@@ -130,9 +130,9 @@ def train_and_evaluate(
     # 3b. Secondary operating-stress driver model (excludes cumulative_damage / runtime)
     driver_cols = list(config.STRESS_DRIVER_FEATURES)
     stress_driver_model = RandomForestRegressor(
-        n_estimators=140,
-        max_depth=14,
-        min_samples_leaf=3,
+        n_estimators=100,
+        max_depth=11,
+        min_samples_leaf=5,
         random_state=seed,
         n_jobs=-1,
     )
@@ -206,11 +206,11 @@ def train_and_evaluate(
     models_dir.mkdir(parents=True, exist_ok=True)
     reports_dir.mkdir(parents=True, exist_ok=True)
 
-    joblib.dump(health_model, models_dir / "health_model.joblib")
-    joblib.dump(rul_model, models_dir / "rul_model.joblib")
-    joblib.dump(risk_model, models_dir / "risk_model.joblib")
-    joblib.dump(stress_driver_model, models_dir / "stress_driver_model.joblib")
-    joblib.dump(conformal, models_dir / "conformal_rul.joblib")
+    joblib.dump(health_model, models_dir / "health_model.joblib", compress=3)
+    joblib.dump(rul_model, models_dir / "rul_model.joblib", compress=3)
+    joblib.dump(risk_model, models_dir / "risk_model.joblib", compress=3)
+    joblib.dump(stress_driver_model, models_dir / "stress_driver_model.joblib", compress=3)
+    joblib.dump(conformal, models_dir / "conformal_rul.joblib", compress=3)
 
     metadata = {
         "feature_names": feature_cols,
