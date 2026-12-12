@@ -1,0 +1,94 @@
+"""Clean public API surface for Member B (Streamlit Dashboard & What-if Simulator).
+
+Example usage in ``app.py``:
+    from src.chipguard_api import (
+        get_chip_ids,
+        get_fleet_overview,
+        get_chip_history,
+        predict_sample,
+        simulate_what_if,
+        get_feature_importance,
+        get_evaluation_metrics,
+        get_input_ranges,
+    )
+"""
+
+from __future__ import annotations
+
+from functools import lru_cache
+from typing import Any
+
+import pandas as pd
+
+from . import config
+from .prediction import ChipGuardPredictor
+
+
+@lru_cache(maxsize=1)
+def get_predictor() -> ChipGuardPredictor:
+    """Return a cached singleton instance of ``ChipGuardPredictor``."""
+    return ChipGuardPredictor()
+
+
+def get_chip_ids() -> list[str]:
+    """List all available simulated chip IDs (sorted)."""
+    return get_predictor().get_chip_ids()
+
+
+def get_fleet_overview() -> pd.DataFrame:
+    """Return latest snapshot per chip with physics + predicted health, RUL, risk."""
+    return get_predictor().get_fleet_overview()
+
+
+def get_chip_history(chip_id: str) -> pd.DataFrame:
+    """Return full time-series telemetry, physics, predictions, and RUL intervals for one chip."""
+    return get_predictor().predict_chip_history(chip_id)
+
+
+def predict_sample(
+    inputs: dict[str, float],
+    cumulative_damage_override: float | None = None,
+    top_k_explanations: int = 6,
+) -> dict[str, Any]:
+    """Predict health, risk, RUL (+90% conformal interval), XAI drivers, and recommendations."""
+    return get_predictor().predict_sample(
+        inputs=inputs,
+        cumulative_damage_override=cumulative_damage_override,
+        top_k_explanations=top_k_explanations,
+    )
+
+
+def simulate_what_if(
+    baseline_inputs: dict[str, float],
+    modified_inputs: dict[str, float],
+) -> dict[str, Any]:
+    """Compare baseline vs. modified operating conditions for the What-if Simulator."""
+    return get_predictor().simulate_what_if(baseline_inputs, modified_inputs)
+
+
+def get_feature_importance(top_k: int | None = None) -> list[dict[str, Any]]:
+    """Return global feature importances from the full health model."""
+    return get_predictor().get_feature_importance(top_k=top_k)
+
+
+def get_stress_driver_importance(top_k: int | None = None) -> list[dict[str, Any]]:
+    """Return operating-stress driver importances (excluding cumulative damage & runtime)."""
+    return get_predictor().get_stress_driver_importance(top_k=top_k)
+
+
+def get_evaluation_metrics() -> dict[str, Any]:
+    """Return model evaluation metrics on unseen test chips."""
+    return get_predictor().get_evaluation_metrics()
+
+
+def get_input_ranges() -> dict[str, dict[str, Any]]:
+    """Return min/max/default/step metadata for Streamlit What-if sliders."""
+    return config.INPUT_BOUNDS
+
+
+def get_risk_thresholds() -> dict[str, float]:
+    """Return Health Score cutoffs for Healthy / Warning / Critical badges."""
+    return {
+        "healthy_min": config.HEALTHY_THRESHOLD,
+        "warning_min": config.WARNING_THRESHOLD,
+    }
